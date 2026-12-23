@@ -52,7 +52,11 @@ export const BROWSER_CSP = [
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
-  "connect-src 'self' blob: data: https: wss: ws:",
+  // Real violation, per the rule above: the local-first AI layer (src/
+  // investigation/osint/ai/) talks to a loopback model server (Ollama,
+  // LM Studio, llama.cpp) over plain http. Loopback-only widening — every
+  // non-loopback plain-http origin stays refused.
+  "connect-src 'self' blob: data: https: wss: ws: http://127.0.0.1:* http://localhost:*",
   "worker-src 'self' blob:",
   "child-src 'self' blob:",
   // The same media's players and posts, which load in frames.
