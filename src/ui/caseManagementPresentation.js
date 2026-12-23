@@ -1,4 +1,5 @@
 import { CaseManagementPanel } from './caseManagementPanel.js';
+import { t } from '../i18n/index.js';
 import { governorRequestRender } from '../renderGovernor.js';
 
 /** Own the case management panel and application reactions to lifecycle activity. */
@@ -132,12 +133,13 @@ export class CaseManagementPresentation {
 
           const icon = document.createElement('span');
           icon.className = 'phone-icon';
+          // i18n-ignore: phone emoji icon, not translatable copy
           icon.textContent = '\uD83D\uDCF1';
           icon.style.fontSize = '14px';
 
           const title = document.createElement('span');
           title.className = 'phone-lookup-results-title';
-          title.textContent = 'Phone Lookup Results';
+          title.textContent = t('Phone Lookup Results');
           title.style.fontSize = '12px';
           title.style.fontWeight = '600';
           title.style.color = '#e3faff';
@@ -164,27 +166,27 @@ export class CaseManagementPresentation {
 
             // Phone number
             const phoneSpan = document.createElement('div');
-            phoneSpan.innerHTML = `<strong>Phone:</strong> ${phoneNumber}`;
+            phoneSpan.innerHTML = `<strong>${t('Phone:')}</strong> ${phoneNumber}`;
             resultDiv.appendChild(phoneSpan);
 
             // Geolocation info
             if (geolocation) {
               const geoSpan = document.createElement('div');
-              geoSpan.innerHTML = `<strong>Location:</strong> ${geolocation.city || ''}${geolocation.state ? `, ${geolocation.state}` : ''}`;
+              geoSpan.innerHTML = `<strong>${t('Location:')}</strong> ${geolocation.city || ''}${geolocation.state ? `, ${geolocation.state}` : ''}`;
               resultDiv.appendChild(geoSpan);
             }
 
             // Carrier info
             if (carrier && carrier.carrier) {
               const carrierSpan = document.createElement('div');
-              carrierSpan.innerHTML = `<strong>Carrier:</strong> ${carrier.carrier}`;
+              carrierSpan.innerHTML = `<strong>${t('Carrier:')}</strong> ${carrier.carrier}`;
               resultDiv.appendChild(carrierSpan);
             }
 
             // Timestamp
             if (annotation.metadata.timestamp) {
               const timestampSpan = document.createElement('div');
-              timestampSpan.innerHTML = `<small><strong>Lookup Time:</strong> ${new Date(annotation.metadata.timestamp).toLocaleString()}</small>`;
+              timestampSpan.innerHTML = `<small><strong>${t('Lookup Time:')}</strong> ${new Date(annotation.metadata.timestamp).toLocaleString()}</small>`;
               resultDiv.appendChild(timestampSpan);
             }
 
@@ -195,7 +197,7 @@ export class CaseManagementPresentation {
           resultsContainer.style.display = 'block';
           resultsContainer.innerHTML = `
             <div style="padding: 8px; font-size: 11px; color: #8ab4c0; font-style: italic;">
-              No phone lookup data yet — enter a number and click Lookup
+              ${t('No phone lookup data yet — enter a number and click Lookup')}
             </div>
           `;
         }
@@ -209,7 +211,7 @@ export class CaseManagementPresentation {
         resultsContainer.style.display = 'block';
         resultsContainer.innerHTML = `
           <div style="padding: 8px; font-size: 11px; color: #ff6b6b;">
-            Error retrieving phone lookup data.
+            ${t('Error retrieving phone lookup data.')}
           </div>
         `;
       });

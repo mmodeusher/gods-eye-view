@@ -311,6 +311,7 @@ export function resolvePhoneOSINT(phoneNumber, options = {}) {
 
   if (!parsed.isValid) {
     console.warn('[resolvePhoneOSINT] Phone number invalid:', parsed.note || 'Unknown reason');
+    // i18n-ignore: validation diagnostic stored in result data, shown verbatim
     result.error = parsed.note || 'Invalid phone number';
     return result;
   }

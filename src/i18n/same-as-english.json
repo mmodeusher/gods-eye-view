@@ -352,7 +352,8 @@
     "{h} h {m} min",
     "{n} min",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "DETAILS"
   ],
   "es": [
     "1 min/s",
