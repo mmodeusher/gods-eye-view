@@ -22,6 +22,15 @@ function stubService(overrides = {}) {
       calls.push('getAiStatus');
       return answer('aiStatus') ?? { status: 'absent', models: [] };
     },
+    getAiConfig: () => {
+      calls.push('getAiConfig');
+      return (
+        answer('aiConfig') ?? {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          model: 'qwen4:latest',
+        }
+      );
+    },
     lookupPhoneNumber: async (value) => {
       calls.push(['lookup', value]);
       return (
@@ -66,6 +75,32 @@ test('the workbench publishes its state and probes AI presence on connect', asyn
   assert.equal(workbench.snapshot().aiStatus.status, 'absent');
   assert.deepEqual(workbench.snapshot().aiStatus.models, []);
   assert.ok(service.calls.includes('getAiStatus'));
+});
+
+test('the presence block carries the configured model beside the listing', async () => {
+  const service = stubService({ aiConfig: { model: 'devstral:24b' } });
+  const workbench = new InvestigationWorkbench({ osintService: service });
+  // The initial state already reads the configuration; a refresh re-reads it.
+  assert.equal(workbench.snapshot().aiStatus.model, 'devstral:24b');
+  await workbench.refreshAiStatus();
+  const presence = workbench.snapshot().aiStatus;
+  assert.equal(presence.model, 'devstral:24b');
+  assert.deepEqual(presence.models, []);
+
+  // A service that exposes no configuration — or none at all — reads as
+  // null: the panel simply omits the name.
+  const configless = new InvestigationWorkbench({
+    osintService: {
+      getAiStatus: async () => ({
+        status: 'present',
+        models: ['qwen4:latest'],
+      }),
+    },
+  });
+  await configless.refreshAiStatus();
+  assert.equal(configless.snapshot().aiStatus.model, null);
+  const bare = new InvestigationWorkbench({});
+  assert.equal(bare.snapshot().aiStatus.model, null);
 });
 
 test('setDraft tracks the detected kind', () => {

@@ -5377,5 +5377,8 @@
   "Case AI": "案件AI",
   "Summarize hits": "总结命中结果",
   "Suggest leads": "建议线索",
-  "No OSINT hits for this case yet.": "该案件暂无 OSINT 命中结果。"
+  "No OSINT hits for this case yet.": "该案件暂无 OSINT 命中结果。",
+  "{count} models": {
+    "other": "{count} 个模型"
+  }
 }

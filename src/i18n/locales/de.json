@@ -5562,5 +5562,9 @@
   "Case AI": "Fall-KI",
   "Summarize hits": "Treffer zusammenfassen",
   "Suggest leads": "Lineal vorschlagen",
-  "No OSINT hits for this case yet.": "Noch keine OSINT-Treffer für diesen Fall."
+  "No OSINT hits for this case yet.": "Noch keine OSINT-Treffer für diesen Fall.",
+  "{count} models": {
+    "one": "{count} Modell",
+    "other": "{count} Modelle"
+  }
 }

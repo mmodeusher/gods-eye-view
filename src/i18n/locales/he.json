@@ -5747,5 +5747,10 @@
   "Case AI": "AI תיק",
   "Summarize hits": "סכם ממצאים",
   "Suggest leads": "הצע כיוונים",
-  "No OSINT hits for this case yet.": "אין עדיין ממצאי OSINT לתיק זה."
+  "No OSINT hits for this case yet.": "אין עדיין ממצאי OSINT לתיק זה.",
+  "{count} models": {
+    "one": "{count} דגם",
+    "two": "{count} דגמים",
+    "other": "{count} דגמים"
+  }
 }

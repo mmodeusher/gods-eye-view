@@ -5562,5 +5562,9 @@
   "Case AI": "Ärendets AI",
   "Summarize hits": "Sammanfatta träffar",
   "Suggest leads": "Föreslå spår",
-  "No OSINT hits for this case yet.": "Inga OSINT-träffar för detta ärende än."
+  "No OSINT hits for this case yet.": "Inga OSINT-träffar för detta ärende än.",
+  "{count} models": {
+    "one": "{count} modell",
+    "other": "{count} modeller"
+  }
 }

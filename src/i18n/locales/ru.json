@@ -5932,5 +5932,11 @@
   "Case AI": "ИИ дела",
   "Summarize hits": "Кратко изложить находки",
   "Suggest leads": "Предложить направления",
-  "No OSINT hits for this case yet.": "По этому делу пока нет OSINT-находок."
+  "No OSINT hits for this case yet.": "По этому делу пока нет OSINT-находок.",
+  "{count} models": {
+    "one": "{count} модель",
+    "few": "{count} модели",
+    "many": "{count} моделей",
+    "other": "{count} модели"
+  }
 }

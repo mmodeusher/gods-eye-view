@@ -5377,5 +5377,8 @@
   "Case AI": "ケースAI",
   "Summarize hits": "ヒットを要約",
   "Suggest leads": "手がかりを提案",
-  "No OSINT hits for this case yet.": "このケースのOSINTヒットはまだありません。"
+  "No OSINT hits for this case yet.": "このケースのOSINTヒットはまだありません。",
+  "{count} models": {
+    "other": "モデル {count}件"
+  }
 }

@@ -10,7 +10,9 @@
  * Every AI affordance degrades, never fails: the OSINT service's task
  * functions answer with deterministic fallbacks when no local model is
  * running, and a probe that cannot reach the endpoint reads as `unknown`
- * rather than an error. Wording lives in the view; the only text stored here
+ * rather than an error. The configured model name rides in the presence
+ * block beside the heretic-filtered listing, read from the service's public
+ * configuration copy. Wording lives in the view; the only text stored here
  * is the chat's "no local model" note, marked with msg() for t() at render.
  *
  * @module investigationWorkbench
@@ -37,6 +39,25 @@ const CHAT_UNAVAILABLE_NOTE = msg(
 /** The presence statuses the chip understands (aiStatus.js). */
 const AI_STATUSES = new Set(['present', 'absent', 'unknown']);
 
+/**
+ * Read the model name the AI layer is configured with, from the service's
+ * public configuration copy. The service resolves the name through the
+ * project policy filter (osintService.js), so a configured "-heretic" name
+ * never reaches the panel; a service that exposes no configuration — or one
+ * that throws — reads as null and the panel simply omits the name.
+ * @param {object|null} service
+ * @returns {string|null}
+ */
+function readConfiguredModel(service) {
+  try {
+    const config = service?.getAiConfig?.();
+    const model = typeof config?.model === 'string' ? config.model.trim() : '';
+    return model || null;
+  } catch {
+    return null;
+  }
+}
+
 export class InvestigationWorkbench {
   /**
    * @param {Object} options
@@ -58,7 +79,11 @@ export class InvestigationWorkbench {
       results: [],
       turns: [],
       chatting: false,
-      aiStatus: { status: 'unknown', models: [] },
+      aiStatus: {
+        status: 'unknown',
+        models: [],
+        model: readConfiguredModel(osintService),
+      },
     };
     this._publishNow();
     // Probe on connect so the chip shows a state at once. The probe is total
@@ -82,6 +107,7 @@ export class InvestigationWorkbench {
       aiStatus: {
         status: this._state.aiStatus.status,
         models: [...this._state.aiStatus.models],
+        model: this._state.aiStatus.model ?? null,
       },
     };
   }
@@ -104,8 +130,9 @@ export class InvestigationWorkbench {
   }
 
   /**
-   * Refresh the presence chip from the service's probe. A probe that throws
-   * reads as `unknown`; the chip never errors.
+   * Refresh the presence chip from the service's probe, and re-read the
+   * configured model name beside it. A probe that throws reads as `unknown`;
+   * the chip never errors.
    * @returns {Promise<object>} The published presence, for tests.
    */
   async refreshAiStatus() {
@@ -118,10 +145,15 @@ export class InvestigationWorkbench {
               ? presence.status
               : 'unknown',
             models: Array.isArray(presence.models) ? presence.models : [],
+            model: readConfiguredModel(this._service),
           };
         }
       } catch {
-        this._state.aiStatus = { status: 'unknown', models: [] };
+        this._state.aiStatus = {
+          status: 'unknown',
+          models: [],
+          model: readConfiguredModel(this._service),
+        };
       }
     }
     this._publishNow();

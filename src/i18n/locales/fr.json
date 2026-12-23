@@ -5747,5 +5747,10 @@
   "Case AI": "IA du dossier",
   "Summarize hits": "Résumer les pistes",
   "Suggest leads": "Suggérer des pistes",
-  "No OSINT hits for this case yet.": "Aucune piste OSINT pour ce dossier pour l'instant."
+  "No OSINT hits for this case yet.": "Aucune piste OSINT pour ce dossier pour l'instant.",
+  "{count} models": {
+    "one": "{count} modèle",
+    "many": "{count} de modèles",
+    "other": "{count} modèles"
+  }
 }

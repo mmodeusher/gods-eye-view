@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
-import { msg, t } from '../../i18n/index.js';
+import { formatNumber, msg, t, tn } from '../../i18n/index.js';
 import RailPanel from '../rail/RailPanel.vue';
 import UiBadge from '../kit/UiBadge.vue';
 import UiButton from '../kit/UiButton.vue';
@@ -35,6 +35,14 @@ const statusTone = computed(() =>
       : 'neutral',
 );
 const models = computed(() => view.value?.aiStatus?.models ?? []);
+/** The configured model name, published beside the listing (owner). */
+const model = computed(() => view.value?.aiStatus?.model ?? null);
+/** The listing's size, worded with tn() ("10 models"), never the raw list. */
+const modelCount = computed(() =>
+  tn(models.value.length, '{count} model', '{count} models', {
+    count: formatNumber(models.value.length),
+  }),
+);
 const results = computed(() => view.value?.results ?? []);
 const turns = computed(() => view.value?.turns ?? []);
 const busy = computed(
@@ -76,14 +84,21 @@ function sendChat() {
     >
       <div class="workbench-status">
         <UiBadge :tone="statusTone">{{ statusLabel }}</UiBadge>
-        <span v-if="models.length" class="workbench-status__models">{{
-          models.join(', ')
-        }}</span>
+        <!-- The configured model, shown by name; the listing's size as a
+             count chip. The heretic-filtered list itself is data, never
+             rendered as body text (docs/I18N.md). -->
+        <span v-if="model" class="workbench-status__model">{{ model }}</span>
+        <UiBadge
+          v-if="models.length"
+          class="workbench-status__count gev-status-badge--box"
+        >
+          {{ modelCount }}
+        </UiBadge>
       </div>
 
       <div class="workbench-investigate">
         <input
-          class="workbench-investigate__field"
+          class="gev-field workbench-investigate__field"
           type="text"
           :value="draft"
           :placeholder="t('Phone number, email, domain or handle')"
@@ -93,8 +108,7 @@ function sendChat() {
         />
         <UiButton
           class="workbench-investigate__run"
-          variant="action"
-          size="compact"
+          variant="primary"
           :disabled="!owner || busy || !draft.trim()"
           @click="runInvestigate"
           >{{ t('Investigate') }}</UiButton
@@ -158,7 +172,7 @@ function sendChat() {
         </div>
         <div class="workbench-chat__row">
           <input
-            class="workbench-chat__field"
+            class="gev-field workbench-chat__field"
             type="text"
             :value="chatDraft"
             :placeholder="t('Ask the local model…')"
@@ -168,8 +182,7 @@ function sendChat() {
           />
           <UiButton
             class="workbench-chat__send"
-            variant="action"
-            size="compact"
+            variant="primary"
             :disabled="!owner || busy || !chatDraft.trim()"
             @click="sendChat"
             >{{ t('Ask') }}</UiButton
