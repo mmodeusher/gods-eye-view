@@ -575,3 +575,12 @@ the recommendations — the user accepts network-dependent components as opt-in:
 **Net principle after these decisions:** the **AI layer stays strictly local/offline**
 (no cloud LLMs, ever). Network dependence is confined to **opt-in data adapters**
 (intl exchange DB refresh, WHOIS/DNS) that the app degrades gracefully without.
+
+## 9. Decision addendum (user-confirmed, 2026-12-23, post-research)
+
+| # | Decision | Impact |
+| --- | --- | --- |
+| 7 | **Work order: harden, then wire** — fix the live bugs found by `plans/osint-features-research.md` (cache persistence, hit counting, intl parsing, dead shim, first tests for `src/investigation/**`) before building the AI workbench surface | Reorders Phases 3–6: a hardening pass precedes wiring |
+| 8 | **`libphonenumber-js` adopted** (MIT code / Apache-2.0 metadata, ~145 kB) for international phone parsing — replaces the broken hand-rolled intl branch *and* the planned `countryDialing.js`; NANP path (`startsWith('+1')`) and existing exports unchanged | Phase 3 phone completion uses the library; no hand-rolled intl table needed |
+| 9 | **Push is manual by the user** — this shell has no GitHub credentials (no gh CLI, nothing in keychain for HTTPS); the user runs `git push origin OSINT-Foundation` from their own terminal | Orchestrator never pushes; branch stays local until the user ships it |
+| 10 | **Exchange-level intl DB + WHOIS/DNS remain opt-in** per §8 Q5/Q6 — the libphonenumber decision covers *parsing*, not *data*; exchange-level refresh and the `network.js` adapter stay as specified in §8 | Unchanged from §8 |
