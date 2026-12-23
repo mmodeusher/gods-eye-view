@@ -12,12 +12,15 @@ export class CaseManagementPresentation {
    * @param {import('./panelChrome.js').PanelChrome} [options.panelChrome]
    * @param {import('../../investigation/osintService.js').OSINTService} [options.osintService]
    */
-  constructor(manager, {
-    requestRender = governorRequestRender,
-    onCaseSelected,
-    panelChrome,
-    osintService,
-  } = {}) {
+  constructor(
+    manager,
+    {
+      requestRender = governorRequestRender,
+      onCaseSelected,
+      panelChrome,
+      osintService,
+    } = {},
+  ) {
     this.manager = manager;
     this.onCaseSelected = onCaseSelected;
     this.requestRender = requestRender;
@@ -45,17 +48,27 @@ export class CaseManagementPresentation {
   }
 
   mount(container) {
-    const el = typeof container === 'string' ? document.getElementById(container) : container;
+    const el =
+      typeof container === 'string'
+        ? document.getElementById(container)
+        : container;
     if (el) {
       // DIAGNOSTIC: Verify panelChrome is available before mounting
-      console.log('[CaseManagementPresentation] Mounting panel, chrome available:', Boolean(this._chrome));
+      console.log(
+        '[CaseManagementPresentation] Mounting panel, chrome available:',
+        Boolean(this._chrome),
+      );
       this.panel.mount(el);
       this._chrome?.refresh();
-      
+
       // Listen for case selection events to show details
-      window.addEventListener('case:selected', (event) => {
-        this._showCaseDetails(event.detail);
-      }, { passive: true });
+      window.addEventListener(
+        'case:selected',
+        (event) => {
+          this._showCaseDetails(event.detail);
+        },
+        { passive: true },
+      );
     }
   }
 
@@ -69,7 +82,10 @@ export class CaseManagementPresentation {
     const requestedCaseId = caseData?.id;
     this._pendingCaseId = requestedCaseId;
 
-    console.log('[CaseManagementPresentation] Showing case details for:', caseData);
+    console.log(
+      '[CaseManagementPresentation] Showing case details for:',
+      caseData,
+    );
 
     if (!this.osintService) {
       console.warn('[CaseManagementPresentation] osintService not available');
@@ -105,15 +121,24 @@ export class CaseManagementPresentation {
     }
 
     // Fetch phone OSINT data for this case
-    this.osintService.getPhoneOSINTForCase(caseData.id)
-      .then(phoneOSINTData => {
+    this.osintService
+      .getPhoneOSINTForCase(caseData.id)
+      .then((phoneOSINTData) => {
         // STALE RESULT GUARD: discard if a newer case was selected while we were waiting
         if (this._pendingCaseId !== requestedCaseId) {
-          console.log('[CaseManagementPresentation] Stale result discarded for case:', requestedCaseId, '— newer case is', this._pendingCaseId);
+          console.log(
+            '[CaseManagementPresentation] Stale result discarded for case:',
+            requestedCaseId,
+            '— newer case is',
+            this._pendingCaseId,
+          );
           return;
         }
 
-        console.log('[CaseManagementPresentation] Retrieved phone OSINT data:', phoneOSINTData);
+        console.log(
+          '[CaseManagementPresentation] Retrieved phone OSINT data:',
+          phoneOSINTData,
+        );
 
         // Update the display based on whether we have data
         if (phoneOSINTData && phoneOSINTData.length > 0) {
@@ -202,8 +227,11 @@ export class CaseManagementPresentation {
           `;
         }
       })
-      .catch(error => {
-        console.error('[CaseManagementPresentation] Error fetching phone OSINT data:', error);
+      .catch((error) => {
+        console.error(
+          '[CaseManagementPresentation] Error fetching phone OSINT data:',
+          error,
+        );
         // Only show error if this is still the active case
         if (this._pendingCaseId !== requestedCaseId) {
           return;

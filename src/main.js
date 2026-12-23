@@ -6,17 +6,25 @@ import { PHOTON_SETTING as photonSetting } from './search/photonSetting.js';
 
 // DIAGNOSTIC: Log environment variables before app creation
 console.log('[AppStartup] Environment check:', {
-  GOOGLE_MAPS_API_KEY: import.meta.env.GOOGLE_MAPS_API_KEY ? '(set)' : '(undefined)',
+  GOOGLE_MAPS_API_KEY: import.meta.env.GOOGLE_MAPS_API_KEY
+    ? '(set)'
+    : '(undefined)',
   CESIUM_ION_TOKEN: import.meta.env.CESIUM_ION_TOKEN ? '(set)' : '(undefined)',
   DEV: import.meta.env.DEV,
 });
 
 // DIAGNOSTIC: Verify loading screen exists
 const loadingScreen = document.getElementById('loading-screen');
-console.log('[AppStartup] Loading screen element:', loadingScreen ? 'found' : 'MISSING');
+console.log(
+  '[AppStartup] Loading screen element:',
+  loadingScreen ? 'found' : 'MISSING',
+);
 if (loadingScreen) {
   const loaderStatus = loadingScreen.querySelector('.loader-status');
-  console.log('[AppStartup] Loader status element:', loaderStatus ? 'found' : 'MISSING');
+  console.log(
+    '[AppStartup] Loader status element:',
+    loaderStatus ? 'found' : 'MISSING',
+  );
 }
 
 // The page's language loads before any view renders: its catalog, then the

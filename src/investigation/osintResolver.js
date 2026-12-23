@@ -1,10 +1,10 @@
 /**
  * OSINT Resolver — Router/Dispatcher
- * 
+ *
  * Routes OSINT lookup requests to the appropriate domain module
  * (phone, geospatial, identity, CCTV) based on lookup type.
  * Manages cache integration and fallback chains for each lookup type.
- * 
+ *
  * @module osintResolver
  */
 
@@ -13,7 +13,7 @@ import { createDefaultCache, createPhoneCacheKey } from './osintCache.js';
 
 /**
  * OSINT Resolver class
- * 
+ *
  * Central dispatcher for all OSINT lookups. Manages:
  * - Routing to appropriate domain modules
  * - Cache integration (hit/miss/set)
@@ -32,7 +32,7 @@ export class OSINTResolver {
     this.cache = options.cache || createDefaultCache();
     this.enableCache = options.enableCache !== false;
     this.apiConfig = options.apiConfig || {};
-    
+
     // Lookup handlers map
     this._handlers = new Map();
     this._registerHandlers();
@@ -44,7 +44,10 @@ export class OSINTResolver {
    */
   _registerHandlers() {
     this._handlers.set('phone', this._resolvePhone.bind(this));
-    this._handlers.set('phone-correlation', this._resolvePhoneCorrelation.bind(this));
+    this._handlers.set(
+      'phone-correlation',
+      this._resolvePhoneCorrelation.bind(this),
+    );
     this._handlers.set('geolocation', this._resolveGeolocation.bind(this));
     this._handlers.set('identity', this._resolveIdentity.bind(this));
     this._handlers.set('cctv', this._resolveCCTV.bind(this));
@@ -52,10 +55,10 @@ export class OSINTResolver {
 
   /**
    * Resolve an OSINT lookup
-   * 
+   *
    * Routes to the appropriate handler based on lookup type.
    * Checks cache first, falls back to live resolution if cache miss.
-   * 
+   *
    * @param {Object} params - Lookup parameters
    * @param {'phone' | 'geolocation' | 'identity' | 'cctv'} params.type - Lookup type
    * @param {string} params.value - Primary lookup value (e.g., phone number)
@@ -64,33 +67,42 @@ export class OSINTResolver {
    */
   async resolve(params) {
     console.log('[OSINTResolver] resolve called with:', params);
-    
+
     if (!params || !params.type || !params.value) {
       console.warn('[OSINTResolver] Missing required parameters:', params);
       return {
         success: false,
         type: params?.type || 'unknown',
-        error: 'Missing required parameters: type, value'
+        error: 'Missing required parameters: type, value',
       };
     }
 
     const handler = this._handlers.get(params.type);
-    console.log('[OSINTResolver] Handler for type "' + params.type + '":', handler);
-    
+    console.log(
+      '[OSINTResolver] Handler for type "' + params.type + '":',
+      handler,
+    );
+
     if (!handler) {
-      console.error('[OSINTResolver] No handler registered for type:', params.type);
-      console.error('[OSINTResolver] Available handlers:', Array.from(this._handlers.keys()));
+      console.error(
+        '[OSINTResolver] No handler registered for type:',
+        params.type,
+      );
+      console.error(
+        '[OSINTResolver] Available handlers:',
+        Array.from(this._handlers.keys()),
+      );
       return {
         success: false,
         type: params.type,
-        error: `No handler registered for lookup type: ${params.type}`
+        error: `No handler registered for lookup type: ${params.type}`,
       };
     }
 
     // Build cache key
     const cacheKey = this._buildCacheKey(params);
     console.log('[OSINTResolver] Cache key:', cacheKey);
-    
+
     // Check cache first
     if (this.enableCache) {
       const cached = this.cache.get(cacheKey);
@@ -100,7 +112,7 @@ export class OSINTResolver {
           success: true,
           type: params.type,
           source: 'cache',
-          ...cached
+          ...cached,
         };
       }
     }
@@ -110,22 +122,25 @@ export class OSINTResolver {
       console.log('[OSINTResolver] Calling handler for type:', params.type);
       const result = await handler(params);
       console.log('[OSINTResolver] Handler returned:', result);
-      
+
       // Cache successful results
       if (result.success && this.enableCache) {
         console.log('[OSINTResolver] Caching result for key:', cacheKey);
         this.cache.set(cacheKey, result, {
-          tags: [params.type, params.value]
+          tags: [params.type, params.value],
         });
       }
 
       return result;
     } catch (error) {
-      console.error(`[OSINTResolver] Lookup failed for type ${params.type}:`, error);
+      console.error(
+        `[OSINTResolver] Lookup failed for type ${params.type}:`,
+        error,
+      );
       return {
         success: false,
         type: params.type,
-        error: error.message || 'Lookup failed'
+        error: error.message || 'Lookup failed',
       };
     }
   }
@@ -139,22 +154,22 @@ export class OSINTResolver {
   _resolvePhone(params) {
     const phoneNumber = params.value;
     const context = params.context || {};
-    
+
     // Parse and validate first
     const parsed = parsePhoneNumber(phoneNumber);
-    
+
     if (!parsed.isValid) {
       return {
         success: false,
         type: 'phone',
         parsed,
-        error: `Invalid phone number: ${parsed.note || 'Unknown format'}`
+        error: `Invalid phone number: ${parsed.note || 'Unknown format'}`,
       };
     }
 
     // Resolve full OSINT data
     const osintData = resolvePhoneOSINT(phoneNumber, {
-      caseId: context.caseId
+      caseId: context.caseId,
     });
 
     return {
@@ -165,7 +180,7 @@ export class OSINTResolver {
       carrier: osintData.carrier,
       tollFree: osintData.tollFree || false,
       premiumRate: osintData.premiumRate || false,
-      timestamp: osintData.timestamp
+      timestamp: osintData.timestamp,
     };
   }
 
@@ -178,7 +193,7 @@ export class OSINTResolver {
   _resolvePhoneCorrelation(params) {
     const phoneNumber = params.value;
     const context = params.context || {};
-    
+
     // This would be a more complex resolution that includes case correlation
     return this._resolvePhone(params);
   }
@@ -192,18 +207,18 @@ export class OSINTResolver {
   _resolveGeolocation(params) {
     // For now, delegate to phone area code lookup
     // Future: add address geocoding, reverse geocoding
-    
+
     // If value is an area code, look it up directly
     if (/^\d{3}$/.test(params.value)) {
       const osintData = resolvePhoneOSINT(`+1${params.value}000000`);
-      
+
       if (osintData.geolocation) {
         return {
           success: true,
           type: 'geolocation',
           areaCode: params.value,
           geolocation: osintData.geolocation,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
         };
       }
     }
@@ -211,7 +226,7 @@ export class OSINTResolver {
     return {
       success: false,
       type: 'geolocation',
-      error: 'Unsupported geolocation input. Use 3-digit area code.'
+      error: 'Unsupported geolocation input. Use 3-digit area code.',
     };
   }
 
@@ -229,7 +244,7 @@ export class OSINTResolver {
       type: 'identity',
       status: 'pending',
       note: 'Identity correlation requires case context. Use osintService.correlateWithCase() instead.',
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
   }
 
@@ -247,7 +262,7 @@ export class OSINTResolver {
       type: 'cctv',
       status: 'pending',
       note: 'CCTV discovery requires geospatial context. Use osintService.discoverCameras() instead.',
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
   }
 
@@ -321,5 +336,5 @@ export function createDefaultResolver(options = {}) {
 
 export default {
   OSINTResolver,
-  createDefaultResolver
+  createDefaultResolver,
 };

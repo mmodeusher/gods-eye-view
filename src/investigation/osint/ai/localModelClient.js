@@ -247,7 +247,10 @@ export function createLocalModelClient({
     timeoutMs: requestTimeoutMs,
   } = {}) {
     const url = `${normalizeBaseUrl(requestBaseUrl ?? baseUrl)}/models`;
-    const deadline = Math.max(1_000, requestTimeoutMs ?? DEFAULT_LIST_TIMEOUT_MS);
+    const deadline = Math.max(
+      1_000,
+      requestTimeoutMs ?? DEFAULT_LIST_TIMEOUT_MS,
+    );
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deadline);
     try {
@@ -292,7 +295,7 @@ export function createLocalModelClient({
       }
       const models = entries
         .map((entry) =>
-          typeof entry === 'string' ? entry : entry?.id ?? entry?.name,
+          typeof entry === 'string' ? entry : (entry?.id ?? entry?.name),
         )
         .filter((name) => typeof name === 'string' && name.length > 0);
       return { ok: true, models, error: null };

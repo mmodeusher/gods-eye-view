@@ -58,7 +58,9 @@ export class CaseManager {
    * @returns {import('./types.js').Case[]}
    */
   listCases() {
-    return Array.from(this.#cases.values()).sort((a, b) => b.createdAt - a.createdAt);
+    return Array.from(this.#cases.values()).sort(
+      (a, b) => b.createdAt - a.createdAt,
+    );
   }
 
   /**

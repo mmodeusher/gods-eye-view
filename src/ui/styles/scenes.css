@@ -79,7 +79,9 @@
 #left-panel-stack > #data-panel:not(.collapsed) .data-panel-inner,
 #left-panel-stack > #utilities-panel:not(.collapsed) .utilities-panel-inner,
 #left-panel-stack > #scene-panel:not(.collapsed) .scene-panel-inner,
-#left-panel-stack > #case-management-panel:not(.collapsed) .case-management-panel-inner {
+#left-panel-stack
+  > #case-management-panel:not(.collapsed)
+  .case-management-panel-inner {
   height: 100%;
   max-height: 100%;
 }
@@ -90,7 +92,9 @@
 
 #left-panel-stack > #utilities-panel:not(.collapsed) .utilities-panel-inner,
 #left-panel-stack > #scene-panel:not(.collapsed) .scene-panel-inner,
-#left-panel-stack > #case-management-panel:not(.collapsed) .case-management-panel-inner {
+#left-panel-stack
+  > #case-management-panel:not(.collapsed)
+  .case-management-panel-inner {
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
@@ -180,7 +184,9 @@
   color: var(--text-secondary);
   font-size: 13px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
 .case-item:hover {
@@ -207,7 +213,9 @@
   color: var(--text-primary);
   cursor: pointer;
   font-size: 13px;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .case-btn:hover {
