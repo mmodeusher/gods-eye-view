@@ -6302,5 +6302,13 @@
   "Case AI": "ذكاء اصطناعي القضية",
   "Summarize hits": "لخّص النتائج",
   "Suggest leads": "اقترح خيوطًا",
-  "No OSINT hits for this case yet.": "لا توجد نتائج OSINT لهذه القضية بعد."
+  "No OSINT hits for this case yet.": "لا توجد نتائج OSINT لهذه القضية بعد.",
+  "{count} models": {
+    "zero": "{count} نموذج",
+    "one": "نموذج واحد ({count})",
+    "two": "نموذجان ({count})",
+    "few": "{count} نماذج",
+    "many": "{count} نموذجًا",
+    "other": "{count} نموذج"
+  }
 }

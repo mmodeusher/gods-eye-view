@@ -44,15 +44,25 @@ test('the panel teleports into the left stack with the unknown-status chip', asy
 test('the status chip follows the presented AI presence', async (t) => {
   const { store, stack } = mount(t);
   store.publish({
-    aiStatus: { status: 'present', models: ['qwen4:latest'] },
+    aiStatus: {
+      status: 'present',
+      models: ['qwen4:latest', 'devstral:24b'],
+      model: 'qwen4:latest',
+    },
   });
   await nextTick();
   const panel = stack.querySelector('#investigation-workbench-panel');
   const chip = panel.querySelector('.workbench-status .ui-badge');
   assert.equal(chip.textContent, 'Local model ready');
-  assert.match(
-    panel.querySelector('.workbench-status__models').textContent,
-    /qwen4:latest/,
+  // The configured model shows by name, and the heretic-filtered listing's
+  // size is a count chip — the raw list is never rendered as body text.
+  assert.equal(
+    panel.querySelector('.workbench-status__model').textContent,
+    'qwen4:latest',
+  );
+  assert.equal(
+    panel.querySelector('.workbench-status__count').textContent.trim(),
+    '2 models',
   );
 
   store.publish({ aiStatus: { status: 'absent', models: [] } });
@@ -62,6 +72,8 @@ test('the status chip follows the presented AI presence', async (t) => {
     again.querySelector('.workbench-status .ui-badge').textContent,
     'No local model found',
   );
+  assert.equal(again.querySelector('.workbench-status__model'), null);
+  assert.equal(again.querySelector('.workbench-status__count'), null);
 });
 
 test('result cards render the summary plainly and the leads as chips', async (t) => {

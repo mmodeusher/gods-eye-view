@@ -5932,5 +5932,11 @@
   "Case AI": "ШІ справи",
   "Summarize hits": "Коротко викласти знахідки",
   "Suggest leads": "Запропонувати напрями",
-  "No OSINT hits for this case yet.": "За цією справою поки немає OSINT-знахідок."
+  "No OSINT hits for this case yet.": "За цією справою поки немає OSINT-знахідок.",
+  "{count} models": {
+    "one": "{count} модель",
+    "few": "{count} моделі",
+    "many": "{count} моделей",
+    "other": "{count} моделі"
+  }
 }

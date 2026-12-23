@@ -1,0 +1,207 @@
+/* AI workbench panel (InvestigationWorkbenchView.vue): the left stack's model
+   status row, investigate strip, result stream and chat. The panel's inner
+   carries the glass surface as the other left-stack cards do
+   (.annotation-metadata-panel-inner in layers.css, .case-management-panel-inner
+   in scenes.css), lays its sections out as the Context sections do
+   (.station-panel-inner, .live-panel-inner), and its fields wear the kit's
+   .gev-field surface (form-field.css); this file owns only the panel's layout
+   and type. The empty lines are raised to the standard secondary text
+   (foundation.css) instead of the kit's dimmest (empty-state.css). */
+
+#investigation-workbench-panel-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--panel-radius);
+  background: var(--glass-bg);
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  /* The inner scrolls with the panel (RailPanel `scroll`), as the data and
+     case panels do: a bounded height with the themed scrollbar. */
+  max-height: min(
+    620px,
+    calc(100vh - var(--left-stack-top) - var(--left-stack-gap) - 36px)
+  );
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* The gap spaces the sections; the header's own margin would double it. */
+#investigation-workbench-panel .panel-header {
+  margin-bottom: 0;
+}
+
+/* Collapsed, the panel folds to the left stack's launcher width and keeps
+     only its header, as the scene and case panels do. */
+#investigation-workbench-panel.collapsed {
+  width: var(--left-collapsed-width);
+}
+#investigation-workbench-panel.collapsed .investigation-workbench-panel-inner
+  > :not(.panel-header) {
+  display: none !important;
+}
+
+/* ── Status row ─────────────────────────────────────────────────────────
+   The presence chip, the configured model by name, and the listing's size
+   as a count chip — never the raw list as body text. */
+.workbench-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workbench-status__model {
+  min-width: 0;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  overflow-wrap: anywhere;
+}
+
+/* The count chip wears the kit's boxed density (status-badge.css) on a
+   quieter surface: information, not a status light. */
+.workbench-status__count {
+  --status-badge-border: var(--glass-border);
+  --status-badge-background: rgba(255, 255, 255, 0.04);
+  --status-badge-color: var(--text-secondary);
+}
+
+/* ── Investigate strip ───────────────────────────────────────────────── */
+.workbench-investigate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.workbench-investigate__field {
+  flex: 1;
+  min-width: 0;
+}
+
+.workbench-investigate__field::placeholder,
+.workbench-chat__field::placeholder {
+  color: var(--text-secondary);
+}
+
+/* ── Result stream ───────────────────────────────────────────────────── */
+.workbench-results,
+.workbench-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workbench-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.workbench-result__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.workbench-result__input {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workbench-result__summary,
+.workbench-result__error,
+.workbench-result__note {
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.workbench-result__summary {
+  color: var(--text-primary);
+}
+
+.workbench-result__error {
+  color: var(--panel-surface-error, #ff9b8e);
+}
+
+.workbench-result__note {
+  color: var(--text-secondary);
+}
+
+.workbench-result__leads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* The kit's empty line, raised from its dimmest to the standard secondary
+   text: a helper the investigator must be able to read. */
+#investigation-workbench-panel .ui-empty {
+  color: var(--text-secondary);
+}
+
+/* ── Chat strip ──────────────────────────────────────────────────────── */
+.workbench-chat__turn {
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.workbench-chat__turn p {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.workbench-chat__turn--user {
+  background: var(--accent-dim);
+}
+
+.workbench-chat__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.workbench-chat__field {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Touch targets: the panel's two actions stay legibly tappable on coarse
+   pointers, as the Context sections' controls do (live.css). */
+@media (pointer: coarse) {
+  .workbench-investigate__run,
+  .workbench-chat__send {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
