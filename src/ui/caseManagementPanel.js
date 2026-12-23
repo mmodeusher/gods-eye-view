@@ -2,7 +2,10 @@ import { Fragment, h, render } from 'vue';
 import { t } from '../i18n/index.js';
 import UiButton from './kit/UiButton.vue';
 import UiChip from './kit/UiChip.vue';
+import { followPanelState } from './rail/panelState.js';
+import { usePanelChromeStore } from './stores/panelChrome.js';
 import { UiLifetime } from './uiLifetime.js';
+import { applicationPinia } from './vueRuntime.js';
 
 /**
  * CaseManagementPanel provides a UI for managing investigation cases.
@@ -54,7 +57,10 @@ export class CaseManagementPanel {
     header.append(title, divider);
     // The collapse toggle is the kit's button; PanelChrome still finds it by
     // its class and data-collapse-target. nativeTitle keeps the accessible
-    // name a bare aria-label, as the hand-written button had.
+    // name a bare aria-label, as the hand-written button had. The click asks
+    // the panel chrome store to toggle the panel — the same path every other
+    // collapse button takes (PanelCollapseButton) — and the panel's own
+    // refresh redraws the glyph and the expanded state.
     render(
       h(
         UiButton,
@@ -64,6 +70,13 @@ export class CaseManagementPanel {
           'aria-expanded': 'false',
           label: t('Collapse Investigation Cases'),
           nativeTitle: false,
+          onClick: () => {
+            usePanelChromeStore(applicationPinia()).act(
+              'toggle',
+              'case-management-panel',
+            );
+            this._refreshTogglePanel();
+          },
         },
         () => '+',
       ),
@@ -123,6 +136,17 @@ export class CaseManagementPanel {
 
     this._listContainer = listContainer;
     this._collapseBtn = header.querySelector('.panel-collapse-btn');
+    // The panel root draws the state the panel chrome presents, synchronously
+    // — the store-driven panels do this through vPanelState — so the toggle's
+    // click collapses and expands the panel; until the chrome first presents
+    // it, the markup's classes stand.
+    this._lifetime.own(
+      followPanelState(
+        usePanelChromeStore(applicationPinia()),
+        'case-management-panel',
+        this._panel,
+      ),
+    );
   }
 
   /**
