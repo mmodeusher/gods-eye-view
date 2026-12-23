@@ -23,6 +23,8 @@ export class CaseManagementPresentation {
     this.osintService = osintService || null;
     this._panel = null;
     this._chrome = panelChrome || null;
+    /** @type {string | null} — Tracks the caseId for the in-flight async fetch, preventing stale results from overwriting newer displays */
+    this._pendingCaseId = null;
     this._unsubscribe = manager.subscribe((state) => {
       this.requestRender('case-management-updated');
       this.refresh();
@@ -52,18 +54,165 @@ export class CaseManagementPresentation {
       // Listen for case selection events to show details
       window.addEventListener('case:selected', (event) => {
         this._showCaseDetails(event.detail);
-      });
+      }, { passive: true });
     }
   }
-  
+
+  /**
+   * Show phone OSINT results for a specific case.
+   * Uses _pendingCaseId guard to prevent stale async results from overwriting newer displays.
+   * @param {Object} caseData - The case data object
+   */
   _showCaseDetails(caseData) {
+    // Guard: if there's already a pending fetch for a different case, this result will be discarded
+    const requestedCaseId = caseData?.id;
+    this._pendingCaseId = requestedCaseId;
+
     console.log('[CaseManagementPresentation] Showing case details for:', caseData);
-    // This would trigger the display of a case details panel
-    // For now, we'll just log it - actual implementation would show a panel
-    // In a real implementation, this would:
-    // 1. Create a new panel or update existing one
-    // 2. Fetch phone OSINT data for this case using osintService.getPhoneOSINTForCase(caseData.id)
-    // 3. Display the data in a readable format
+
+    if (!this.osintService) {
+      console.warn('[CaseManagementPresentation] osintService not available');
+      return;
+    }
+
+    // Find the panel element to update
+    const panel = this.panel._panel;
+    if (!panel) {
+      console.warn('[CaseManagementPresentation] Panel not found');
+      return;
+    }
+
+    // Create or update phone lookup results display area
+    let resultsContainer = panel.querySelector('.phone-lookup-results');
+    if (!resultsContainer) {
+      // Create the container for phone lookup results
+      resultsContainer = document.createElement('div');
+      resultsContainer.className = 'phone-lookup-results';
+      resultsContainer.style.padding = '12px';
+      resultsContainer.style.borderTop = '1px solid #397080';
+      resultsContainer.style.backgroundColor = '#0a1a20';
+      resultsContainer.style.display = 'none'; // Initially hidden
+
+      // Insert it after the phone OSINT input section but before the case list
+      const phoneSection = panel.querySelector('.phone-osint-section');
+      if (phoneSection && phoneSection.nextSibling) {
+        panel.insertBefore(resultsContainer, phoneSection.nextSibling);
+      } else {
+        // If we can't find the right position, append to panel
+        panel.appendChild(resultsContainer);
+      }
+    }
+
+    // Fetch phone OSINT data for this case
+    this.osintService.getPhoneOSINTForCase(caseData.id)
+      .then(phoneOSINTData => {
+        // STALE RESULT GUARD: discard if a newer case was selected while we were waiting
+        if (this._pendingCaseId !== requestedCaseId) {
+          console.log('[CaseManagementPresentation] Stale result discarded for case:', requestedCaseId, '— newer case is', this._pendingCaseId);
+          return;
+        }
+
+        console.log('[CaseManagementPresentation] Retrieved phone OSINT data:', phoneOSINTData);
+
+        // Update the display based on whether we have data
+        if (phoneOSINTData && phoneOSINTData.length > 0) {
+          // Show the container and populate with data
+          resultsContainer.style.display = 'block';
+
+          // Clear previous content
+          resultsContainer.innerHTML = '';
+
+          // Add header
+          const header = document.createElement('div');
+          header.className = 'phone-lookup-results-header';
+          header.style.display = 'flex';
+          header.style.alignItems = 'center';
+          header.style.gap = '8px';
+          header.style.marginBottom = '8px';
+
+          const icon = document.createElement('span');
+          icon.className = 'phone-icon';
+          icon.textContent = '\uD83D\uDCF1';
+          icon.style.fontSize = '14px';
+
+          const title = document.createElement('span');
+          title.className = 'phone-lookup-results-title';
+          title.textContent = 'Phone Lookup Results';
+          title.style.fontSize = '12px';
+          title.style.fontWeight = '600';
+          title.style.color = '#e3faff';
+          title.style.letterSpacing = '0.5px';
+
+          header.append(icon, title);
+          resultsContainer.appendChild(header);
+
+          // Add each phone lookup result
+          phoneOSINTData.forEach((annotation, index) => {
+            const resultDiv = document.createElement('div');
+            resultDiv.className = 'phone-lookup-result-item';
+            resultDiv.style.padding = '8px';
+            resultDiv.style.marginBottom = '6px';
+            resultDiv.style.backgroundColor = '#10242e';
+            resultDiv.style.border = '1px solid #397080';
+            resultDiv.style.borderRadius = '4px';
+            resultDiv.style.fontSize = '11px';
+
+            const phoneNumber = annotation.metadata.phoneNumber;
+            const geolocation = annotation.metadata.geolocation;
+            const carrier = annotation.metadata.carrier;
+            const parsed = annotation.metadata.parsed;
+
+            // Phone number
+            const phoneSpan = document.createElement('div');
+            phoneSpan.innerHTML = `<strong>Phone:</strong> ${phoneNumber}`;
+            resultDiv.appendChild(phoneSpan);
+
+            // Geolocation info
+            if (geolocation) {
+              const geoSpan = document.createElement('div');
+              geoSpan.innerHTML = `<strong>Location:</strong> ${geolocation.city || ''}${geolocation.state ? `, ${geolocation.state}` : ''}`;
+              resultDiv.appendChild(geoSpan);
+            }
+
+            // Carrier info
+            if (carrier && carrier.carrier) {
+              const carrierSpan = document.createElement('div');
+              carrierSpan.innerHTML = `<strong>Carrier:</strong> ${carrier.carrier}`;
+              resultDiv.appendChild(carrierSpan);
+            }
+
+            // Timestamp
+            if (annotation.metadata.timestamp) {
+              const timestampSpan = document.createElement('div');
+              timestampSpan.innerHTML = `<small><strong>Lookup Time:</strong> ${new Date(annotation.metadata.timestamp).toLocaleString()}</small>`;
+              resultDiv.appendChild(timestampSpan);
+            }
+
+            resultsContainer.appendChild(resultDiv);
+          });
+        } else {
+          // No data available - show message
+          resultsContainer.style.display = 'block';
+          resultsContainer.innerHTML = `
+            <div style="padding: 8px; font-size: 11px; color: #8ab4c0; font-style: italic;">
+              No phone lookup data yet — enter a number and click Lookup
+            </div>
+          `;
+        }
+      })
+      .catch(error => {
+        console.error('[CaseManagementPresentation] Error fetching phone OSINT data:', error);
+        // Only show error if this is still the active case
+        if (this._pendingCaseId !== requestedCaseId) {
+          return;
+        }
+        resultsContainer.style.display = 'block';
+        resultsContainer.innerHTML = `
+          <div style="padding: 8px; font-size: 11px; color: #ff6b6b;">
+            Error retrieving phone lookup data.
+          </div>
+        `;
+      });
   }
 
   refresh() {
