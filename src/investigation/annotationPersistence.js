@@ -6,7 +6,7 @@
 import { CaseManager } from './caseManager.js';
 
 /**
- * AnnotationPersistence manages the synchronization between the 
+ * AnnotationPersistence manages the synchronization between the
  * AnnotationEngine and persistent storage (localStorage).
  */
 export class AnnotationPersistence {
@@ -63,7 +63,9 @@ export class AnnotationPersistence {
 
   #saveToStorage() {
     try {
-      const data = JSON.stringify(Array.from(this.#persistentAnnotations.entries()));
+      const data = JSON.stringify(
+        Array.from(this.#persistentAnnotations.entries()),
+      );
       localStorage.setItem(this.#STORAGE_KEY, data);
     } catch (e) {
       console.error('[AnnotationPersistence] Failed to save:', e);

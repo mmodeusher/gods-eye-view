@@ -72,16 +72,21 @@ async function safeChat(client, prompt, options = {}) {
  */
 function describePhoneResult(result) {
   const parsed = result?.parsed ?? {};
-  const number = parsed.e164 || parsed.national || result?.phoneNumber || 'the number';
+  const number =
+    parsed.e164 || parsed.national || result?.phoneNumber || 'the number';
   if (result?.error || parsed.isValid === false) {
     return `${number} did not validate: ${result?.error || parsed.note || 'unknown reason'}.`;
   }
   const sentences = [`${number} is a valid number.`];
   const geo = result?.geolocation;
   if (geo?.city && geo?.state) {
-    sentences.push(`Area code ${geo.areaCode} maps to ${geo.city}, ${geo.state}.`);
+    sentences.push(
+      `Area code ${geo.areaCode} maps to ${geo.city}, ${geo.state}.`,
+    );
   } else if (parsed.location?.city && parsed.location?.state) {
-    sentences.push(`Area code ${parsed.areaCode} maps to ${parsed.location.city}, ${parsed.location.state}.`);
+    sentences.push(
+      `Area code ${parsed.areaCode} maps to ${parsed.location.city}, ${parsed.location.state}.`,
+    );
   }
   const carrierType = result?.carrier?.type || parsed.carrierType;
   if (carrierType) {
@@ -104,7 +109,10 @@ function describeGenericResult(kind, result) {
     return `No structured facts were available for the ${kind} lookup.`;
   }
   const facts = Object.entries(result)
-    .filter(([, value]) => value == null || ['string', 'number', 'boolean'].includes(typeof value))
+    .filter(
+      ([, value]) =>
+        value == null || ['string', 'number', 'boolean'].includes(typeof value),
+    )
     .slice(0, 5)
     .map(([key, value]) => `${key}: ${value}`);
   if (facts.length === 0) {
@@ -136,7 +144,9 @@ function deterministicLeads(kind, result) {
       'Correlate the number against annotations in the active case',
     ];
     if (result?.geolocation?.city) {
-      leads.push(`Review nearby infrastructure and places around ${result.geolocation.city}`);
+      leads.push(
+        `Review nearby infrastructure and places around ${result.geolocation.city}`,
+      );
     }
     if (result?.tollFree || result?.premiumRate) {
       leads.push('Treat toll-free or premium routing as a verification lead');
@@ -216,15 +226,7 @@ function parseKindLabel(text) {
     .trim();
   const first = cleaned.split(/\s+/)[0] ?? '';
   const candidate = LABEL_ALIASES[cleaned] ?? LABEL_ALIASES[first] ?? first;
-  const known = [
-    'phone',
-    'email',
-    'domain',
-    'ip',
-    'url',
-    'username',
-    'text',
-  ];
+  const known = ['phone', 'email', 'domain', 'ip', 'url', 'username', 'text'];
   return known.includes(candidate) ? candidate : null;
 }
 
@@ -253,10 +255,14 @@ export function createOsintAi({ client = createLocalModelClient() } = {}) {
   async function summarizeHits({ kind, result, timeoutMs, signal } = {}) {
     const data = { kind };
     const fallbackText = describeResult(kind, result);
-    const outcome = await safeChat(client, summarizeOsintResult({ kind, result }), {
-      timeoutMs,
-      signal,
-    });
+    const outcome = await safeChat(
+      client,
+      summarizeOsintResult({ kind, result }),
+      {
+        timeoutMs,
+        signal,
+      },
+    );
     if (outcome.ok && outcome.text.trim()) {
       return { ai: true, text: outcome.text.trim(), data };
     }
@@ -269,7 +275,13 @@ export function createOsintAi({ client = createLocalModelClient() } = {}) {
    * @param {{ kind: string, result: unknown, investigation?: unknown, timeoutMs?: number, signal?: AbortSignal }} request
    * @returns {Promise<AiTaskResult>}
    */
-  async function suggestLeads({ kind, result, investigation, timeoutMs, signal } = {}) {
+  async function suggestLeads({
+    kind,
+    result,
+    investigation,
+    timeoutMs,
+    signal,
+  } = {}) {
     const data = { kind };
     const fallbackLeads = deterministicLeads(kind, result);
     const outcome = await safeChat(
@@ -283,7 +295,11 @@ export function createOsintAi({ client = createLocalModelClient() } = {}) {
         .map((line) => line.replace(/^\s*(?:\d+[.)]|[-*•])\s*/, '').trim())
         .filter(Boolean);
       if (leads.length > 0) {
-        return { ai: true, text: outcome.text.trim(), data: { ...data, leads } };
+        return {
+          ai: true,
+          text: outcome.text.trim(),
+          data: { ...data, leads },
+        };
       }
     }
     return {
@@ -299,7 +315,12 @@ export function createOsintAi({ client = createLocalModelClient() } = {}) {
    * @param {{ entities: unknown, connections: unknown, timeoutMs?: number, signal?: AbortSignal }} request
    * @returns {Promise<AiTaskResult>}
    */
-  async function correlateEntities({ entities, connections, timeoutMs, signal } = {}) {
+  async function correlateEntities({
+    entities,
+    connections,
+    timeoutMs,
+    signal,
+  } = {}) {
     const connectionList = Array.isArray(connections) ? connections : [];
     const bullets = connectionList.map((connection) => {
       const confidence =
@@ -320,9 +341,17 @@ export function createOsintAi({ client = createLocalModelClient() } = {}) {
       { timeoutMs, signal },
     );
     if (outcome.ok && outcome.text.trim()) {
-      return { ai: true, text: outcome.text.trim(), data: { connections: connectionList } };
+      return {
+        ai: true,
+        text: outcome.text.trim(),
+        data: { connections: connectionList },
+      };
     }
-    return { ai: false, text: fallbackText, data: { connections: connectionList } };
+    return {
+      ai: false,
+      text: fallbackText,
+      data: { connections: connectionList },
+    };
   }
 
   /**
@@ -342,7 +371,12 @@ export function createOsintAi({ client = createLocalModelClient() } = {}) {
     if (outcome.ok) {
       const label = parseKindLabel(outcome.text);
       if (label) {
-        return { ai: true, kind: label, text: label, data: { deterministic: kind } };
+        return {
+          ai: true,
+          kind: label,
+          text: label,
+          data: { deterministic: kind },
+        };
       }
     }
     return { ai: false, kind, text: kind, data: {} };

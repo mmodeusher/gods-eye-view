@@ -1,10 +1,10 @@
 /**
  * OSINT Cache Layer
- * 
+ *
  * Provides caching for OSINT lookup results to reduce redundant processing.
  * Uses in-memory cache with localStorage fallback for persistence across sessions.
  * Supports TTL (Time-To-Live) expiration for cached entries.
- * 
+ *
  * @module osintCache
  */
 
@@ -19,7 +19,7 @@
 
 /**
  * OSINT Cache class
- * 
+ *
  * Provides methods for storing and retrieving cached OSINT results.
  * Automatically handles TTL expiration and cache size management.
  */
@@ -35,10 +35,10 @@ export class OSINTCache {
     this.defaultTTL = options.defaultTTL || 3600000; // 1 hour
     this.maxSize = options.maxSize || 1000;
     this.useStorage = options.useStorage !== false;
-    
+
     // In-memory cache
     this._cache = new Map();
-    
+
     // Load from localStorage if available
     if (this.useStorage) {
       this._loadFromStorage();
@@ -52,7 +52,7 @@ export class OSINTCache {
    */
   get(key) {
     const entry = this._cache.get(key);
-    
+
     if (!entry) {
       return null;
     }
@@ -79,7 +79,7 @@ export class OSINTCache {
       data,
       timestamp: Date.now(),
       ttl: options.ttl || this.defaultTTL,
-      tags: options.tags || []
+      tags: options.tags || [],
     };
 
     // Evict oldest entries if cache is full
@@ -102,11 +102,11 @@ export class OSINTCache {
    */
   delete(key) {
     const deleted = this._cache.delete(key);
-    
+
     if (this.useStorage) {
       this._saveToStorage();
     }
-    
+
     return deleted;
   }
 
@@ -125,7 +125,9 @@ export class OSINTCache {
    * @returns {string[]} Array of valid cache keys
    */
   keys() {
-    return Array.from(this._cache.keys()).filter(key => !this._isExpired(this._cache.get(key)));
+    return Array.from(this._cache.keys()).filter(
+      (key) => !this._isExpired(this._cache.get(key)),
+    );
   }
 
   /**
@@ -143,7 +145,7 @@ export class OSINTCache {
    */
   clear() {
     this._cache.clear();
-    
+
     if (this.useStorage) {
       this._saveToStorage();
     }
@@ -156,7 +158,7 @@ export class OSINTCache {
   clearExpired() {
     let count = 0;
     const now = Date.now();
-    
+
     for (const [key, entry] of this._cache.entries()) {
       if (entry.ttl && now - entry.timestamp > entry.ttl) {
         this._cache.delete(key);
@@ -167,7 +169,7 @@ export class OSINTCache {
     if (count > 0 && this.useStorage) {
       this._saveToStorage();
     }
-    
+
     return count;
   }
 
@@ -177,9 +179,9 @@ export class OSINTCache {
    */
   clearByTags(tags) {
     let count = 0;
-    
+
     for (const [key, entry] of this._cache.entries()) {
-      if (entry.tags && entry.tags.some(tag => tags.includes(tag))) {
+      if (entry.tags && entry.tags.some((tag) => tags.includes(tag))) {
         this._cache.delete(key);
         count++;
       }
@@ -199,7 +201,7 @@ export class OSINTCache {
       size: this._cache.size,
       maxSize: this.maxSize,
       defaultTTL: this.defaultTTL,
-      entries: this.clearExpired()
+      entries: this.clearExpired(),
     };
   }
 
@@ -221,8 +223,9 @@ export class OSINTCache {
    * @private
    */
   _evictOldest() {
-    let sorted = Array.from(this._cache.entries())
-      .sort((a, b) => a[1].timestamp - b[1].timestamp);
+    let sorted = Array.from(this._cache.entries()).sort(
+      (a, b) => a[1].timestamp - b[1].timestamp,
+    );
 
     while (this._cache.size >= this.maxSize && sorted.length > 0) {
       const [key] = sorted.shift();
@@ -273,7 +276,7 @@ export function createDefaultCache() {
   return new OSINTCache({
     defaultTTL: 3600000, // 1 hour
     maxSize: 1000,
-    useStorage: true
+    useStorage: true,
   });
 }
 
@@ -311,5 +314,5 @@ export default {
   createDefaultCache,
   createPhoneCacheKey,
   createGeolocationCacheKey,
-  createIdentityCacheKey
+  createIdentityCacheKey,
 };

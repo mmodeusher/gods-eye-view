@@ -96,10 +96,8 @@ export class AnnotationMetadataPanel {
     // The kit's button for the add-field action, rendered after the rows it
     // adds to; its type is the kit button's default, `button`.
     render(
-      h(
-        UiButton,
-        { class: 'metadata-kv-add-btn' },
-        () => t('+ Add Metadata Field'),
+      h(UiButton, { class: 'metadata-kv-add-btn' }, () =>
+        t('+ Add Metadata Field'),
       ),
       content,
     );
@@ -173,7 +171,7 @@ export class AnnotationMetadataPanel {
    */
   setOSINTResults(osintData) {
     this._currentPhoneOSINT = osintData;
-    
+
     if (!this._osintResultsContainer) return;
 
     if (!osintData || !osintData.success) {
@@ -207,7 +205,7 @@ export class AnnotationMetadataPanel {
       html += `<div class="osint-geo-row" style="display: flex; gap: 4px; margin-bottom: 3px;">`;
       html += `<span style="color: #668899;">Location:</span> <span style="color: #e3faff;">${geo.city}, ${geo.state}</span>`;
       html += `</div>`;
-      
+
       if (geo.latitude && geo.longitude) {
         html += `<div class="osint-geo-row" style="display: flex; gap: 4px; margin-bottom: 3px;">`;
         html += `<span style="color: #668899;">Coordinates:</span> <span style="color: #e3faff;">${geo.latitude.toFixed(4)}, ${geo.longitude.toFixed(4)}</span>`;
@@ -339,28 +337,37 @@ export class AnnotationMetadataPanel {
   }
 
   mount(container) {
-      this._container = container;
-      this._container.appendChild(this._panel);
-      
-      // DIAGNOSTIC: Verify data-panel-id attribute exists for PanelChrome binding
-      console.log('[AnnotationMetadataPanel] Mounted panel:', {
-        id: this._panel.id,
-        hasDataPanelIdAttr: this._panel.hasAttribute('data-panel-id'),
-        datasetPanelId: this._panel.dataset.panelId,
-        collapseBtnTarget: this._collapseBtn?.dataset.collapseTarget,
-        buttonsFound: document.querySelectorAll('.panel-collapse-btn[data-collapse-target="annotation-metadata-panel"]').length,
-        chromeAvailable: Boolean(this._chrome),
-        panelClassName: this._panel.className,
-        innerClassExists: Boolean(this._panel.querySelector('.annotation-metadata-panel-inner')),
-      });
-      
-      // Trigger PanelChrome to discover the new collapse button
-      this._chrome?.refresh();
-    }
+    this._container = container;
+    this._container.appendChild(this._panel);
+
+    // DIAGNOSTIC: Verify data-panel-id attribute exists for PanelChrome binding
+    console.log('[AnnotationMetadataPanel] Mounted panel:', {
+      id: this._panel.id,
+      hasDataPanelIdAttr: this._panel.hasAttribute('data-panel-id'),
+      datasetPanelId: this._panel.dataset.panelId,
+      collapseBtnTarget: this._collapseBtn?.dataset.collapseTarget,
+      buttonsFound: document.querySelectorAll(
+        '.panel-collapse-btn[data-collapse-target="annotation-metadata-panel"]',
+      ).length,
+      chromeAvailable: Boolean(this._chrome),
+      panelClassName: this._panel.className,
+      innerClassExists: Boolean(
+        this._panel.querySelector('.annotation-metadata-panel-inner'),
+      ),
+    });
+
+    // Trigger PanelChrome to discover the new collapse button
+    this._chrome?.refresh();
+  }
 
   _refreshTogglePanel() {
-    this._collapseBtn.textContent = this._panel.classList.contains('collapsed') ? '+' : '−';
-    this._collapseBtn.setAttribute('aria-expanded', String(!this._panel.classList.contains('collapsed')));
+    this._collapseBtn.textContent = this._panel.classList.contains('collapsed')
+      ? '+'
+      : '−';
+    this._collapseBtn.setAttribute(
+      'aria-expanded',
+      String(!this._panel.classList.contains('collapsed')),
+    );
   }
 
   setAnnotation(annotation) {
@@ -392,7 +399,7 @@ export class AnnotationMetadataPanel {
         carrier: ext.metadata.carrier,
         tollFree: ext.metadata.tollFree || false,
         premiumRate: ext.metadata.premiumRate || false,
-        timestamp: ext.metadata.timestamp
+        timestamp: ext.metadata.timestamp,
       });
     } else {
       this.setOSINTResults(null);

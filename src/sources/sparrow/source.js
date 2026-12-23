@@ -32,7 +32,7 @@ function normalizeSighting(s) {
   };
 }
 
-/** 
+/**
  * SparrowMap live source.
  * Polling the /api/sightings endpoint.
  */
@@ -46,13 +46,13 @@ export function createSparrowSource({
     label: 'SparrowMap',
     async getSnapshot(query = {}, { signal } = {}) {
       const params = new URLSearchParams();
-      
+
       // Support 'since' filtering
       if (query.since) {
         // SparrowMap expects unix seconds.
         params.set('since', Math.floor(query.since / 1000));
       }
-      
+
       // Support 'limit'
       if (query.limit) {
         params.set('limit', String(query.limit));
@@ -69,7 +69,7 @@ export function createSparrowSource({
       }
 
       const url = `${baseUrl}/api/sightings${params.toString() ? '?' + params : ''}`;
-      
+
       const { response, payload } = await readResponse(
         fetchImpl,
         url,

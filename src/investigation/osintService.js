@@ -10,7 +10,14 @@
 
 import { OSINTResolver } from './osintResolver.js';
 import { createDefaultCache } from './osintCache.js';
-import { resolvePhoneOSINT, parsePhoneNumber, formatPhoneNumber, getPhoneNumberLocalTime, findPhoneMatchesInCase, getCarrierInfo } from './osint/phone.js';
+import {
+  resolvePhoneOSINT,
+  parsePhoneNumber,
+  formatPhoneNumber,
+  getPhoneNumberLocalTime,
+  findPhoneMatchesInCase,
+  getCarrierInfo,
+} from './osint/phone.js';
 
 /**
  * OSINT Service class
@@ -34,18 +41,19 @@ export class OSINTService {
    * @param {Object} [options.apiConfig] - Optional API configuration
    */
   constructor(options = {}) {
-    this.resolver = options.resolver || new OSINTResolver({ cache: options.cache });
+    this.resolver =
+      options.resolver || new OSINTResolver({ cache: options.cache });
     this.cache = this.resolver.cache || createDefaultCache();
     this.caseManager = options.caseManager || null;
     this.annotationPersistence = options.annotationPersistence || null;
     this.apiConfig = options.apiConfig || {};
-    
+
     // Lookup statistics
     this._stats = {
       totalLookups: 0,
       successfulLookups: 0,
       failedLookups: 0,
-      cacheHits: 0
+      cacheHits: 0,
     };
   }
 
@@ -64,19 +72,26 @@ export class OSINTService {
    * @returns {Promise<PhoneOSINTResult>}
    */
   async lookupPhoneNumber(phoneNumber, options = {}) {
-    console.log('[OSINTService] lookupPhoneNumber called with:', phoneNumber, options);
+    console.log(
+      '[OSINTService] lookupPhoneNumber called with:',
+      phoneNumber,
+      options,
+    );
     console.log('[OSINTService] this.resolver:', this.resolver);
-    console.log('[OSINTService] this.annotationPersistence:', this.annotationPersistence);
-    
+    console.log(
+      '[OSINTService] this.annotationPersistence:',
+      this.annotationPersistence,
+    );
+
     this._stats.totalLookups++;
-    
+
     const result = await this.resolver.resolve({
       type: 'phone',
       value: phoneNumber,
       context: {
         caseId: options.caseId,
-        forceRefresh: options.forceRefresh
-      }
+        forceRefresh: options.forceRefresh,
+      },
     });
 
     console.log('[OSINTService] resolver.resolve returned:', result);
@@ -84,10 +99,17 @@ export class OSINTService {
     if (result.success) {
       this._stats.cacheHits++;
       this._stats.successfulLookups++;
-      
+
       // Save to case if requested
-      if (options.caseId && options.saveToCase !== false && this.annotationPersistence) {
-        console.log('[OSINTService] Saving phone OSINT to case:', options.caseId);
+      if (
+        options.caseId &&
+        options.saveToCase !== false &&
+        this.annotationPersistence
+      ) {
+        console.log(
+          '[OSINTService] Saving phone OSINT to case:',
+          options.caseId,
+        );
         await this._savePhoneOSINTToCase(options.caseId, phoneNumber, result);
       }
     } else {
@@ -100,16 +122,16 @@ export class OSINTService {
 
   /**
    * Save phone OSINT results to a case as annotation metadata
-    * @param {string} caseId - Case ID
-    * @param {string} phoneNumber - Phone number that was looked up
-    * @param {Object} osintResult - OSINT lookup result
-    * @returns {Promise<void>}
-    * @private
-    */
+   * @param {string} caseId - Case ID
+   * @param {string} phoneNumber - Phone number that was looked up
+   * @param {Object} osintResult - OSINT lookup result
+   * @returns {Promise<void>}
+   * @private
+   */
   async _savePhoneOSINTToCase(caseId, phoneNumber, osintResult) {
     try {
       const annotationId = `osint_phone_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-      
+
       // Build OSINT metadata for storage
       const metadata = {
         type: 'phone_osint',
@@ -117,7 +139,7 @@ export class OSINTService {
         parsed: osintResult.parsed,
         geolocation: osintResult.geolocation,
         carrier: osintResult.carrier,
-        timestamp: osintResult.timestamp || new Date().toISOString()
+        timestamp: osintResult.timestamp || new Date().toISOString(),
       };
 
       // Build extension with OSINT annotation type
@@ -125,23 +147,27 @@ export class OSINTService {
         caseId,
         source: 'osint',
         metadata,
-        isPersistent: true
+        isPersistent: true,
       };
 
       // Persist the annotation
       if (this.annotationPersistence) {
         await this.annotationPersistence.persist(annotationId, extension);
-        
+
         // Add to case if case manager available
         if (this.caseManager) {
           this.caseManager.addAnnotationToCase(caseId, annotationId);
         }
       } else {
-        console.warn('[OSINTService] annotationPersistence not available, skipping annotation save');
+        console.warn(
+          '[OSINTService] annotationPersistence not available, skipping annotation save',
+        );
       }
-
     } catch (error) {
-      console.error('[OSINTService] Failed to save phone OSINT to case:', error);
+      console.error(
+        '[OSINTService] Failed to save phone OSINT to case:',
+        error,
+      );
     }
   }
 
@@ -158,14 +184,14 @@ export class OSINTService {
   async correlateWithCase(phoneNumber, caseId) {
     // Get phone OSINT data
     const phoneResult = await this.lookupPhoneNumber(phoneNumber, { caseId });
-    
+
     if (!phoneResult.success || !phoneResult.geolocation) {
       return {
         success: false,
         phoneNumber,
         caseId,
         correlations: [],
-        error: 'Phone lookup failed or no geolocation data'
+        error: 'Phone lookup failed or no geolocation data',
       };
     }
 
@@ -177,7 +203,7 @@ export class OSINTService {
         phoneNumber,
         caseId,
         correlations: [],
-        error: 'Case not found'
+        error: 'Case not found',
       };
     }
 
@@ -189,24 +215,27 @@ export class OSINTService {
         const annotation = this.annotationPersistence?.get(annotationId);
         if (annotation?.metadata?.geolocation) {
           const annotationLocation = annotation.metadata.geolocation;
-          
+
           // Check if states match
           if (annotationLocation.state === phoneResult.geolocation.state) {
             correlations.push({
               type: 'state_match',
               annotationId,
               confidence: 'medium',
-              description: `Phone number's area code is in ${phoneResult.geolocation.state}, matching this annotation's location`
+              description: `Phone number's area code is in ${phoneResult.geolocation.state}, matching this annotation's location`,
             });
           }
 
           // Check if cities match
-          if (annotationLocation.city?.toLowerCase() === phoneResult.geolocation.city?.toLowerCase()) {
+          if (
+            annotationLocation.city?.toLowerCase() ===
+            phoneResult.geolocation.city?.toLowerCase()
+          ) {
             correlations.push({
               type: 'city_match',
               annotationId,
               confidence: 'high',
-              description: `Phone number is associated with ${phoneResult.geolocation.city}, matching this annotation`
+              description: `Phone number is associated with ${phoneResult.geolocation.city}, matching this annotation`,
             });
           }
         }
@@ -219,7 +248,7 @@ export class OSINTService {
       caseId,
       phoneLocation: phoneResult.geolocation,
       correlations,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
   }
 
@@ -235,13 +264,13 @@ export class OSINTService {
    */
   async discoverCamerasNear(phoneNumber, radiusMiles = 5) {
     const phoneResult = await this.lookupPhoneNumber(phoneNumber);
-    
+
     if (!phoneResult.success || !phoneResult.geolocation) {
       return {
         success: false,
         phoneNumber,
         cameras: [],
-        error: 'Phone lookup failed or no geolocation data'
+        error: 'Phone lookup failed or no geolocation data',
       };
     }
 
@@ -254,12 +283,12 @@ export class OSINTService {
         city: phoneResult.geolocation.city,
         state: phoneResult.geolocation.state,
         latitude: phoneResult.geolocation.latitude,
-        longitude: phoneResult.geolocation.longitude
+        longitude: phoneResult.geolocation.longitude,
       },
       searchRadiusMiles: radiusMiles,
       cameras: [],
       note: 'CCTV camera discovery module not yet implemented',
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
   }
 
@@ -312,17 +341,17 @@ export class OSINTService {
     // This would integrate with the phone module's enhanced correlation function
     // For now, returning basic implementation
     const result = await this.lookupPhoneNumber(phoneNumber, { caseId });
-    
+
     if (result.success && result.parsed.isValid) {
       // Get carrier info
       const carrierInfo = await getCarrierInfo(phoneNumber);
       result.carrier = carrierInfo;
-      
+
       // Find matches in case
       const matches = await findPhoneMatchesInCase(phoneNumber, caseId);
       result.annotationMatches = matches;
     }
-    
+
     return result;
   }
 
@@ -337,7 +366,7 @@ export class OSINTService {
     console.warn('[OSINTService] ML enhancement not available in this build');
     return await this.correlatePhoneWithCase(phoneNumber, caseId);
   }
-  
+
   /**
    * Get all annotations for a case (including phone OSINT)
    * @param {string} caseId - Case ID to query
@@ -348,24 +377,27 @@ export class OSINTService {
       console.warn('[OSINTService] Annotation persistence not available');
       return [];
     }
-    
+
     try {
       // Get all annotations from storage
       const allAnnotations = this.annotationPersistence.getAll();
       const caseAnnotations = [];
-      
+
       for (const [annotationId, extension] of allAnnotations.entries()) {
         if (extension.caseId === caseId) {
           caseAnnotations.push({
             annotationId,
-            ...extension
+            ...extension,
           });
         }
       }
-      
+
       return caseAnnotations;
     } catch (error) {
-      console.error('[OSINTService] Failed to get annotations for case:', error);
+      console.error(
+        '[OSINTService] Failed to get annotations for case:',
+        error,
+      );
       return [];
     }
   }
@@ -378,10 +410,10 @@ export class OSINTService {
     return {
       ...this._stats,
       cacheSize: this.cache.size(),
-      cacheStats: this.cache.stats()
+      cacheStats: this.cache.stats(),
     };
   }
-  
+
   /**
    * Get all phone OSINT annotations for a case
    * @param {string} caseId - Case ID to query
@@ -392,24 +424,30 @@ export class OSINTService {
       console.warn('[OSINTService] Annotation persistence not available');
       return [];
     }
-    
+
     try {
       // Get all annotations from storage
       const allAnnotations = this.annotationPersistence.getAll();
       const phoneAnnotations = [];
-      
+
       for (const [annotationId, extension] of allAnnotations.entries()) {
-        if (extension.caseId === caseId && extension.metadata?.type === 'phone_osint') {
+        if (
+          extension.caseId === caseId &&
+          extension.metadata?.type === 'phone_osint'
+        ) {
           phoneAnnotations.push({
             annotationId,
-            ...extension
+            ...extension,
           });
         }
       }
-      
+
       return phoneAnnotations;
     } catch (error) {
-      console.error('[OSINTService] Failed to get phone OSINT for case:', error);
+      console.error(
+        '[OSINTService] Failed to get phone OSINT for case:',
+        error,
+      );
       return [];
     }
   }
@@ -481,5 +519,5 @@ export function createDefaultOSINTService(options = {}) {
 
 export default {
   OSINTService,
-  createDefaultOSINTService
+  createDefaultOSINTService,
 };

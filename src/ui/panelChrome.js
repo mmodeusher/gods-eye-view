@@ -125,8 +125,13 @@ export class PanelChrome {
       control.destroy();
     this._panelDisclosureControls = [];
     // DIAGNOSTIC: Log all discovered collapse buttons and their targets
-    const allButtons = document.querySelectorAll('.panel-collapse-btn[data-collapse-target]');
-    console.log('[PanelChrome] Discovered collapse buttons:', allButtons.length);
+    const allButtons = document.querySelectorAll(
+      '.panel-collapse-btn[data-collapse-target]',
+    );
+    console.log(
+      '[PanelChrome] Discovered collapse buttons:',
+      allButtons.length,
+    );
     allButtons.forEach((btn) => {
       console.log(
         `  [PanelChrome] button target="${btn.dataset.collapseTarget}", panel exists:`,
@@ -167,9 +172,7 @@ export class PanelChrome {
           panelClassName: panel.className,
           buttonsCount: buttons.length,
           buttonTargets: buttons.map((b) => b.dataset.collapseTarget),
-          hasCollapseBtn: Boolean(
-            panel.querySelector('.panel-collapse-btn'),
-          ),
+          hasCollapseBtn: Boolean(panel.querySelector('.panel-collapse-btn')),
         });
       }
       this._disclosurePanelIds.add(targetId);
@@ -179,7 +182,10 @@ export class PanelChrome {
           onEscape: (event) => this._collapsePanelOnEscape(event, targetId),
         }),
       );
-      console.log(`[PanelChrome] Registered disclosure for panel "${targetId}", total registered:`, this._panelDisclosureControls.length);
+      console.log(
+        `[PanelChrome] Registered disclosure for panel "${targetId}", total registered:`,
+        this._panelDisclosureControls.length,
+      );
       this._restorePanelCollapsedState(targetId, {
         allowStored: !this._initialShareState,
       });

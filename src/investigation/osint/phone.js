@@ -8,8 +8,17 @@
  * @module osint/phone
  */
 
-import { getAreaCodeInfo, findNearestCity, TOLL_FREE_CODES, PREMIUM_RATE_CODES } from './data/nanpAreaCodes.js';
-import { getStateTimezones, getPrimaryStateTimezone, convertToStateTime } from './data/timezones.js';
+import {
+  getAreaCodeInfo,
+  findNearestCity,
+  TOLL_FREE_CODES,
+  PREMIUM_RATE_CODES,
+} from './data/nanpAreaCodes.js';
+import {
+  getStateTimezones,
+  getPrimaryStateTimezone,
+  convertToStateTime,
+} from './data/timezones.js';
 
 /**
  * @typedef {'valid' | 'invalid' | 'toll-free' | 'premium' | 'voip' | 'pager' | 'tollfree'} PhoneValidationResult
@@ -52,28 +61,30 @@ import { getStateTimezones, getPrimaryStateTimezone, convertToStateTime } from '
  */
 export function parsePhoneNumber(input) {
   if (!input || typeof input !== 'string') {
-    console.warn('[parsePhoneNumber] Invalid input (null/undefined/not string)');
+    console.warn(
+      '[parsePhoneNumber] Invalid input (null/undefined/not string)',
+    );
     return {
       isValid: false,
       original: input || '',
       e164: '',
       national: '',
-      type: 'invalid'
+      type: 'invalid',
     };
   }
 
   const original = input.trim();
-  
+
   // Extract only digits and leading +
   const cleaned = original.replace(/[^\d+]/g, '');
-  
+
   // Determine country code and strip it for NANP processing
   let countryCode = 'US';
   let nationalNumber = cleaned;
-  
+
   if (cleaned.startsWith('+')) {
     const possibleCC = cleaned.substring(1, 4);
-    
+
     if (cleaned.startsWith('+1')) {
       // +1 is country code for US/Canada (NANP). E.164 country codes run
       // 1-3 digits, but every code starting with 1 is the single-digit
@@ -89,7 +100,7 @@ export function parsePhoneNumber(input) {
         e164: cleaned,
         national: cleaned,
         countryCode: 'INTL',
-        type: 'valid'
+        type: 'valid',
       };
     } else {
       console.warn('[parsePhoneNumber] Invalid country code format');
@@ -98,41 +109,41 @@ export function parsePhoneNumber(input) {
         original,
         e164: '',
         national: '',
-        type: 'invalid'
+        type: 'invalid',
       };
     }
   } else if (cleaned.startsWith('1') && cleaned.length >= 10) {
     // Starts with 1 but no + prefix - likely NANP without country code
     nationalNumber = cleaned.substring(1);
   }
-  
+
   // Validate NANP number length (must be 10 digits for domestic, 7+ area code for partial)
   if (nationalNumber.length === 10) {
     const areaCode = nationalNumber.substring(0, 3);
     const exchange = nationalNumber.substring(3, 6);
     const lineNumber = nationalNumber.substring(6);
-    
+
     return buildParseResult({
       original,
       countryCode,
       areaCode,
       exchange,
       lineNumber,
-      fullNumber: nationalNumber
+      fullNumber: nationalNumber,
     });
   } else if (nationalNumber.length === 7) {
     // No area code - local number
     console.warn('[parsePhoneNumber] Only 7 digits (no area code)');
     const exchange = nationalNumber.substring(0, 3);
     const lineNumber = nationalNumber.substring(3);
-    
+
     return {
       isValid: false,
       original,
       e164: '',
       national: nationalNumber,
       type: 'invalid',
-      note: 'No area code provided'
+      note: 'No area code provided',
     };
   } else {
     console.warn('[parsePhoneNumber] Invalid length:', nationalNumber.length);
@@ -141,7 +152,7 @@ export function parsePhoneNumber(input) {
       original,
       e164: '',
       national: '',
-      type: 'invalid'
+      type: 'invalid',
     };
   }
 }
@@ -151,7 +162,14 @@ export function parsePhoneNumber(input) {
  * @param {Object} params - Parse parameters
  * @returns {PhoneParseResult}
  */
-function buildParseResult({ original, countryCode, areaCode, exchange, lineNumber, fullNumber }) {
+function buildParseResult({
+  original,
+  countryCode,
+  areaCode,
+  exchange,
+  lineNumber,
+  fullNumber,
+}) {
   // Check for toll-free numbers
   if (TOLL_FREE_CODES.includes(areaCode)) {
     return {
@@ -164,7 +182,7 @@ function buildParseResult({ original, countryCode, areaCode, exchange, lineNumbe
       areaCode,
       exchange,
       lineNumber,
-      type: 'toll-free'
+      type: 'toll-free',
     };
   }
 
@@ -180,13 +198,13 @@ function buildParseResult({ original, countryCode, areaCode, exchange, lineNumbe
       areaCode,
       exchange,
       lineNumber,
-      type: 'premium'
+      type: 'premium',
     };
   }
 
   // Validate area code
   const areaCodeInfo = getAreaCodeInfo(areaCode);
-  
+
   if (!areaCodeInfo) {
     // Unknown area code - could be invalid or new allocation
     return {
@@ -200,7 +218,7 @@ function buildParseResult({ original, countryCode, areaCode, exchange, lineNumbe
       exchange,
       lineNumber,
       type: 'invalid',
-      note: 'Unknown area code'
+      note: 'Unknown area code',
     };
   }
 
@@ -208,10 +226,10 @@ function buildParseResult({ original, countryCode, areaCode, exchange, lineNumbe
   // Exchange codes starting with 0 or 1 were invalid in old NANP rules
   // But modern numbering allows more flexibility
   const firstExchangeDigit = exchange[0];
-  
+
   // Geolocate the number
   const location = buildLocationInfo(areaCodeInfo);
-  
+
   // Estimate carrier type based on area code patterns
   const carrierType = estimateCarrierType(areaCode, exchange);
 
@@ -227,7 +245,7 @@ function buildParseResult({ original, countryCode, areaCode, exchange, lineNumbe
     lineNumber,
     type: 'valid',
     location,
-    carrierType
+    carrierType,
   };
 }
 
@@ -238,13 +256,13 @@ function buildParseResult({ original, countryCode, areaCode, exchange, lineNumbe
  */
 function buildLocationInfo(areaCodeInfo) {
   const timezones = getStateTimezones(areaCodeInfo.state);
-  
+
   return {
     city: areaCodeInfo.city,
     state: areaCodeInfo.state,
     latitude: areaCodeInfo.latitude,
     longitude: areaCodeInfo.longitude,
-    timezones: timezones.map(tz => tz.name)
+    timezones: timezones.map((tz) => tz.name),
   };
 }
 
@@ -261,10 +279,8 @@ function buildLocationInfo(areaCodeInfo) {
 function estimateCarrierType(areaCode, exchange) {
   // VOIP prefixes - these are commonly associated with VoIP services
   // Based on FCC numbering portability data
-  const voipPrefixes = new Set([
-    '528', '610', '676', '931'
-  ]);
-  
+  const voipPrefixes = new Set(['528', '610', '676', '931']);
+
   if (voipPrefixes.has(exchange)) {
     return 'voip';
   }
@@ -295,22 +311,30 @@ function estimateCarrierType(areaCode, exchange) {
  * @returns {PhoneOSINTResult}
  */
 export function resolvePhoneOSINT(phoneNumber, options = {}) {
-  console.log('[resolvePhoneOSINT] Called with phoneNumber:', phoneNumber, 'options:', options);
-  
+  console.log(
+    '[resolvePhoneOSINT] Called with phoneNumber:',
+    phoneNumber,
+    'options:',
+    options,
+  );
+
   const parsed = parsePhoneNumber(phoneNumber);
   console.log('[resolvePhoneOSINT] Parsed result:', parsed);
-  
+
   const result = {
     phoneNumber: phoneNumber,
     parsed,
     geolocation: null,
     carrier: null,
     correlation: null,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   };
 
   if (!parsed.isValid) {
-    console.warn('[resolvePhoneOSINT] Phone number invalid:', parsed.note || 'Unknown reason');
+    console.warn(
+      '[resolvePhoneOSINT] Phone number invalid:',
+      parsed.note || 'Unknown reason',
+    );
     // i18n-ignore: validation diagnostic stored in result data, shown verbatim
     result.error = parsed.note || 'Invalid phone number';
     return result;
@@ -321,7 +345,7 @@ export function resolvePhoneOSINT(phoneNumber, options = {}) {
     console.log('[resolvePhoneOSINT] Looking up area code:', parsed.areaCode);
     const areaCodeInfo = getAreaCodeInfo(parsed.areaCode);
     console.log('[resolvePhoneOSINT] Area code info:', areaCodeInfo);
-    
+
     if (areaCodeInfo) {
       result.geolocation = {
         areaCode: parsed.areaCode,
@@ -330,12 +354,12 @@ export function resolvePhoneOSINT(phoneNumber, options = {}) {
         latitude: areaCodeInfo.latitude,
         longitude: areaCodeInfo.longitude,
         counties: areaCodeInfo.counties || [],
-        timezones: getStateTimezones(areaCodeInfo.state).map(tz => ({
+        timezones: getStateTimezones(areaCodeInfo.state).map((tz) => ({
           name: tz.name,
           abbreviation: tz.abbreviation,
-          utcOffset: tz.utcOffset
+          utcOffset: tz.utcOffset,
         })),
-        primaryTimezone: getPrimaryStateTimezone(areaCodeInfo.state)
+        primaryTimezone: getPrimaryStateTimezone(areaCodeInfo.state),
       };
       console.log('[resolvePhoneOSINT] Geolocation set:', result.geolocation);
     }
@@ -345,7 +369,7 @@ export function resolvePhoneOSINT(phoneNumber, options = {}) {
       const nearby = findNearestCity(
         areaCodeInfo.latitude,
         areaCodeInfo.longitude,
-        100
+        100,
       );
       if (nearby) {
         result.geolocation.nearestCity = nearby;
@@ -357,7 +381,7 @@ export function resolvePhoneOSINT(phoneNumber, options = {}) {
   if (parsed.carrierType) {
     result.carrier = {
       type: parsed.carrierType,
-      note: 'Estimated based on numbering patterns. Accurate carrier info requires API lookup.'
+      note: 'Estimated based on numbering patterns. Accurate carrier info requires API lookup.',
     };
   }
 
@@ -372,7 +396,7 @@ export function resolvePhoneOSINT(phoneNumber, options = {}) {
   if (options.caseId) {
     result.correlation = {
       caseId: options.caseId,
-      status: 'pending'
+      status: 'pending',
     };
   }
 
@@ -433,7 +457,7 @@ export function resolvePhoneOSINT(phoneNumber, options = {}) {
  */
 export function formatPhoneNumber(phoneNumber, format = 'national') {
   const parsed = parsePhoneNumber(phoneNumber);
-  
+
   switch (format) {
     case 'e164':
       return parsed.e164 || phoneNumber;
@@ -476,7 +500,7 @@ export function isPremiumRate(phoneNumber) {
  */
 export function getPhoneNumberLocalTime(phoneNumber, date = new Date()) {
   const parsed = parsePhoneNumber(phoneNumber);
-  
+
   if (!parsed.areaCode || !parsed.isValid) {
     return null;
   }
@@ -493,7 +517,7 @@ export function getPhoneNumberLocalTime(phoneNumber, date = new Date()) {
     localTime,
     timezone: primaryTz.name,
     utcOffset: primaryTz.utcOffset,
-    abbreviation: primaryTz.abbreviation
+    abbreviation: primaryTz.abbreviation,
   };
 }
 
@@ -510,9 +534,11 @@ export async function findPhoneMatchesInCase(phoneNumber, caseId) {
   // 1. Query the case's annotations
   // 2. Search for phone numbers in annotation metadata
   // 3. Return matches with confidence levels and context
-  
-  console.log(`[findPhoneMatchesInCase] Searching for phone ${phoneNumber} in case ${caseId}`);
-  
+
+  console.log(
+    `[findPhoneMatchesInCase] Searching for phone ${phoneNumber} in case ${caseId}`,
+  );
+
   // Placeholder implementation - would integrate with actual case management system
   return [];
 }
@@ -524,19 +550,19 @@ export async function findPhoneMatchesInCase(phoneNumber, caseId) {
  */
 export async function getCarrierInfo(phoneNumber) {
   const parsed = parsePhoneNumber(phoneNumber);
-  
+
   if (!parsed.isValid) {
     return {
       type: 'unknown',
-      note: 'Invalid phone number'
+      note: 'Invalid phone number',
     };
   }
-  
+
   // This would integrate with external APIs in a real implementation
   // For now, returning heuristic-based result
   return {
     type: parsed.carrierType || 'unknown',
-    note: 'Estimated based on numbering patterns. Accurate carrier info requires API lookup.'
+    note: 'Estimated based on numbering patterns. Accurate carrier info requires API lookup.',
   };
 }
 
@@ -549,17 +575,17 @@ export async function getCarrierInfo(phoneNumber) {
 export async function correlatePhoneWithCase(phoneNumber, caseId) {
   // Get the basic phone OSINT data
   const osintData = resolvePhoneOSINT(phoneNumber, { caseId });
-  
+
   if (!osintData.parsed.isValid) {
     return osintData;
   }
-  
+
   // Find matching annotations in the case
   const matches = await findPhoneMatchesInCase(phoneNumber, caseId);
-  
+
   // Get carrier information
   const carrierInfo = await getCarrierInfo(phoneNumber);
-  
+
   // Add correlation data to result
   return {
     ...osintData,
@@ -568,8 +594,8 @@ export async function correlatePhoneWithCase(phoneNumber, caseId) {
     correlation: {
       caseId,
       status: 'resolved',
-      timestamp: new Date().toISOString()
-    }
+      timestamp: new Date().toISOString(),
+    },
   };
 }
 
@@ -581,5 +607,5 @@ export default {
   isPremiumRate,
   getPhoneNumberLocalTime,
   findPhoneMatchesInCase,
-  getCarrierInfo
+  getCarrierInfo,
 };

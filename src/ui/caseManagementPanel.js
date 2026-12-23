@@ -27,7 +27,7 @@ export class CaseManagementPanel {
   _createElements() {
     this._panel = document.createElement('div');
     this._panel.id = 'case-management-panel';
-    this._panel.className = 'panel-collapsible';  // Start expanded so phone OSINT input is visible
+    this._panel.className = 'panel-collapsible'; // Start expanded so phone OSINT input is visible
     this._panel.setAttribute('data-panel-id', 'case-management-panel');
 
     // Glow layer for proper z-index and visual consistency (matches working panels)
@@ -249,10 +249,10 @@ export class CaseManagementPanel {
     console.log('[CaseManagementPanel] _handlePhoneLookup called');
     console.log('[CaseManagementPanel] this.osintService:', this.osintService);
     console.log('[CaseManagementPanel] this.caseManager:', this.caseManager);
-    
+
     const phoneNumber = input.value.trim();
     console.log('[CaseManagementPanel] Phone number entered:', phoneNumber);
-    
+
     if (!phoneNumber) {
       console.warn('[CaseManagementPanel] Empty phone number');
       this._phoneStatus.textContent = t('Please enter a phone number.');
@@ -270,10 +270,12 @@ export class CaseManagementPanel {
     // Get active case ID
     const activeCaseId = this.caseManager.getActiveCaseId();
     console.log('[CaseManagementPanel] Active case ID:', activeCaseId);
-    
+
     if (!activeCaseId) {
       console.warn('[CaseManagementPanel] No active case ID');
-      this._phoneStatus.textContent = t('Please create or select a case first.');
+      this._phoneStatus.textContent = t(
+        'Please create or select a case first.',
+      );
       this._phoneStatus.style.color = '#ff6b6b';
       return;
     }
@@ -285,20 +287,27 @@ export class CaseManagementPanel {
     this._phoneStatus.style.color = '#8ab4c0';
 
     try {
-      console.log('[CaseManagementPanel] Calling osintService.lookupPhoneNumber with:', phoneNumber, activeCaseId);
+      console.log(
+        '[CaseManagementPanel] Calling osintService.lookupPhoneNumber with:',
+        phoneNumber,
+        activeCaseId,
+      );
       const result = await this.osintService.lookupPhoneNumber(phoneNumber, {
         caseId: activeCaseId,
-        saveToCase: true
+        saveToCase: true,
       });
-      console.log('[CaseManagementPanel] osintService.lookupPhoneNumber result:', result);
+      console.log(
+        '[CaseManagementPanel] osintService.lookupPhoneNumber result:',
+        result,
+      );
 
       if (result.success) {
         let statusMsg = `Found: ${result.parsed?.national || phoneNumber}`;
-        
+
         if (result.geolocation) {
           statusMsg += ` — ${result.geolocation.city}, ${result.geolocation.state}`;
         }
-        
+
         if (result.tollFree) {
           statusMsg += ' (Toll-Free)';
         } else if (result.premiumRate) {
@@ -308,11 +317,15 @@ export class CaseManagementPanel {
         console.log('[CaseManagementPanel] Lookup successful:', statusMsg);
         this._phoneStatus.textContent = statusMsg;
         this._phoneStatus.style.color = '#4ade80';
-        
+
         // Emit event for DETAILS panel to refresh OSINT data
-        window.dispatchEvent(new CustomEvent('osint:phone-lookup-complete', { detail: result }));
-        console.log('[CaseManagementPanel] Dispatched osint:phone-lookup-complete event');
-        
+        window.dispatchEvent(
+          new CustomEvent('osint:phone-lookup-complete', { detail: result }),
+        );
+        console.log(
+          '[CaseManagementPanel] Dispatched osint:phone-lookup-complete event',
+        );
+
         // Also dispatch case update event to refresh case list
         window.dispatchEvent(new CustomEvent('case:updated'));
       } else {
@@ -335,27 +348,31 @@ export class CaseManagementPanel {
   }
 
   mount(container) {
-     container.appendChild(this._panel);
-     
-     // DIAGNOSTIC: Verify data-panel-id attribute exists for PanelChrome binding
-     console.log('[CaseManagementPanel] Mounted panel:', {
-       id: this._panel.id,
-       hasDataPanelIdAttr: this._panel.hasAttribute('data-panel-id'),
-       datasetPanelId: this._panel.dataset.panelId,
-       collapseBtnTarget: this._collapseBtn?.dataset.collapseTarget,
-       buttonsFound: document.querySelectorAll('.panel-collapse-btn[data-collapse-target="case-management-panel"]').length,
-       chromeAvailable: Boolean(this._panelChrome),
-       panelClassName: this._panel.className,
-       innerClassExists: Boolean(this._panel.querySelector('.case-management-panel-inner')),
-     });
- 
-     // Tell PanelChrome to discover the new collapse button so disclosure works.
-     this._panelChrome?.refresh();
- 
-     this._unsubscribe = this.caseManager.subscribe((state) => {
-       this._render(state.cases, state.activeCaseId);
-     });
-   }
+    container.appendChild(this._panel);
+
+    // DIAGNOSTIC: Verify data-panel-id attribute exists for PanelChrome binding
+    console.log('[CaseManagementPanel] Mounted panel:', {
+      id: this._panel.id,
+      hasDataPanelIdAttr: this._panel.hasAttribute('data-panel-id'),
+      datasetPanelId: this._panel.dataset.panelId,
+      collapseBtnTarget: this._collapseBtn?.dataset.collapseTarget,
+      buttonsFound: document.querySelectorAll(
+        '.panel-collapse-btn[data-collapse-target="case-management-panel"]',
+      ).length,
+      chromeAvailable: Boolean(this._panelChrome),
+      panelClassName: this._panel.className,
+      innerClassExists: Boolean(
+        this._panel.querySelector('.case-management-panel-inner'),
+      ),
+    });
+
+    // Tell PanelChrome to discover the new collapse button so disclosure works.
+    this._panelChrome?.refresh();
+
+    this._unsubscribe = this.caseManager.subscribe((state) => {
+      this._render(state.cases, state.activeCaseId);
+    });
+  }
 
   _render(cases, activeCaseId) {
     this._listContainer.innerHTML = '';
@@ -378,11 +395,11 @@ export class CaseManagementPanel {
         this.onCaseSelected(c);
         // Dispatch event to show case details panel
         window.dispatchEvent(new CustomEvent('case:selected', { detail: c }));
-        
+
         // Also populate phone number input field when case is selected
         this._populatePhoneNumber(c);
       });
-      
+
       // Add delete button for active case
       if (c.id === activeCaseId) {
         // The kit's button, rendered into the row after its name; its click
@@ -404,7 +421,9 @@ export class CaseManagementPanel {
               },
               onClick: (e) => {
                 e.stopPropagation(); // Prevent triggering case selection
-                if (confirm(`Are you sure you want to delete case "${c.name}"?`)) {
+                if (
+                  confirm(`Are you sure you want to delete case "${c.name}"?`)
+                ) {
                   this.caseManager.deleteCase(c.id);
                 }
               },
@@ -414,11 +433,11 @@ export class CaseManagementPanel {
           item,
         );
       }
-      
+
       this._listContainer.appendChild(item);
     }
   }
-  
+
   /**
    * Populate phone number input field when a case is selected.
    * Currently clears the input; future work can extract phone numbers from annotations.
@@ -431,8 +450,13 @@ export class CaseManagementPanel {
   }
 
   _refreshTogglePanel() {
-    this._collapseBtn.textContent = this._panel.classList.contains('collapsed') ? '+' : '−';
-    this._collapseBtn.setAttribute('aria-expanded', String(!this._panel.classList.contains('collapsed')));
+    this._collapseBtn.textContent = this._panel.classList.contains('collapsed')
+      ? '+'
+      : '−';
+    this._collapseBtn.setAttribute(
+      'aria-expanded',
+      String(!this._panel.classList.contains('collapsed')),
+    );
   }
 
   destroy() {
