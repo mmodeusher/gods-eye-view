@@ -42,6 +42,7 @@ export function createSparrowSource({
   baseUrl = 'https://map.sparrowmap.com',
 } = {}) {
   return {
+    // i18n-ignore: feed source name (product name), reported to AI tools as-is
     label: 'SparrowMap',
     async getSnapshot(query = {}, { signal } = {}) {
       const params = new URLSearchParams();

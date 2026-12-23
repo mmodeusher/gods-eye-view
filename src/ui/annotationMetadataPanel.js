@@ -1,3 +1,6 @@
+import { h, render } from 'vue';
+import { t } from '../i18n/index.js';
+import UiButton from './kit/UiButton.vue';
 import { UiLifetime } from './uiLifetime.js';
 
 /**
@@ -49,17 +52,28 @@ export class AnnotationMetadataPanel {
     header.className = 'panel-header';
     const title = document.createElement('span');
     title.className = 'panel-title';
-    title.textContent = 'DETAILS';
+    title.textContent = t('DETAILS');
     const divider = document.createElement('span');
     divider.className = 'panel-divider';
-    const collapseBtn = document.createElement('button');
-    collapseBtn.className = 'panel-collapse-btn';
-    collapseBtn.dataset.collapseTarget = 'annotation-metadata-panel';
-    collapseBtn.textContent = '+';
-    collapseBtn.setAttribute('aria-expanded', 'false');
-    collapseBtn.setAttribute('aria-label', 'Collapse Annotation Details');
 
-    header.append(title, divider, collapseBtn);
+    header.append(title, divider);
+    // The collapse toggle is the kit's button; PanelChrome still finds it by
+    // its class and data-collapse-target. nativeTitle keeps the accessible
+    // name a bare aria-label, as the hand-written button had.
+    render(
+      h(
+        UiButton,
+        {
+          class: 'panel-collapse-btn',
+          'data-collapse-target': 'annotation-metadata-panel',
+          'aria-expanded': 'false',
+          label: t('Collapse Annotation Details'),
+          nativeTitle: false,
+        },
+        () => '+',
+      ),
+      header,
+    );
 
     const content = document.createElement('div');
     content.className = 'panel-content';
@@ -78,12 +92,17 @@ export class AnnotationMetadataPanel {
     kvContainer.id = 'metadata-kv-container';
     kvContainer.className = 'metadata-kv-container';
 
-    const addKvBtn = document.createElement('button');
-    addKvBtn.type = 'button';
-    addKvBtn.textContent = '+ Add Metadata Field';
-    addKvBtn.className = 'metadata-kv-add-btn';
-
-    content.append(this._form, kvContainer, addKvBtn);
+    content.append(this._form, kvContainer);
+    // The kit's button for the add-field action, rendered after the rows it
+    // adds to; its type is the kit button's default, `button`.
+    render(
+      h(
+        UiButton,
+        { class: 'metadata-kv-add-btn' },
+        () => t('+ Add Metadata Field'),
+      ),
+      content,
+    );
 
     // OSINT results section (phone number lookup results)
     const osintSection = this._createOSINTResultsSection();
@@ -95,7 +114,7 @@ export class AnnotationMetadataPanel {
 
     this._kvContainer = kvContainer;
     this._osintResultsContainer = osintSection;
-    this._collapseBtn = collapseBtn;
+    this._collapseBtn = header.querySelector('.panel-collapse-btn');
   }
 
   /**
@@ -120,12 +139,13 @@ export class AnnotationMetadataPanel {
 
     const icon = document.createElement('span');
     icon.className = 'osint-icon';
+    // i18n-ignore: magnifier emoji icon, not translatable copy
     icon.textContent = '\uD83D\uDD0D';
     icon.style.fontSize = '14px';
 
     const title = document.createElement('span');
     title.className = 'osint-results-title';
-    title.textContent = 'OSINT Results';
+    title.textContent = t('OSINT Results');
     title.style.fontSize = '12px';
     title.style.fontWeight = '600';
     title.style.color = '#e3faff';
@@ -157,7 +177,7 @@ export class AnnotationMetadataPanel {
     if (!this._osintResultsContainer) return;
 
     if (!osintData || !osintData.success) {
-      this._osintResultsContainer.innerHTML = '<div style="color: #668899; font-style: italic;">No OSINT data available</div>';
+      this._osintResultsContainer.innerHTML = `<div style="color: #668899; font-style: italic;">${t('No OSINT data available')}</div>`;
       return;
     }
 
@@ -244,17 +264,25 @@ export class AnnotationMetadataPanel {
     label.style.fontSize = '11px';
     label.style.color = '#668899';
 
-    const input = document.createElement('input');
-    input.type = type;
-    input.name = name;
-    input.style.width = '100%';
-    input.style.padding = '4px';
-    input.style.backgroundColor = '#10242e';
-    input.style.color = '#e3faff';
-    input.style.border = '1px solid #397080';
-    input.style.boxSizing = 'border-box';
-
-    wrapper.append(label, input);
+    // The kit has no field control (docs/VUE-MIGRATION.md names the native
+    // text inputs the kit leaves), so the input is an h('input') rendered
+    // into the row after its label, as the kit's own UiSlider builds one.
+    wrapper.append(label);
+    render(
+      h('input', {
+        type,
+        name,
+        style: {
+          width: '100%',
+          padding: '4px',
+          backgroundColor: '#10242e',
+          color: '#e3faff',
+          border: '1px solid #397080',
+          boxSizing: 'border-box',
+        },
+      }),
+      wrapper,
+    );
     return wrapper;
   }
 
@@ -265,36 +293,48 @@ export class AnnotationMetadataPanel {
     row.style.gap = '4px';
     row.style.marginBottom = '4px';
 
-    const keyInput = document.createElement('input');
-    keyInput.name = 'kv-key';
-    keyInput.placeholder = 'Key';
-    keyInput.value = key;
-    keyInput.style.width = '40%';
-    keyInput.style.padding = '4px';
-    keyInput.style.backgroundColor = '#10242e';
-    keyInput.style.color = '#e3faff';
-    keyInput.style.border = '1px solid #397080';
-    keyInput.style.boxSizing = 'border-box';
+    // The kit has no field control, so the two inputs are h('input')s and the
+    // row's remove action the kit's button, rendered into the row in order.
+    const KeyValRow = {
+      render: () => [
+        h('input', {
+          name: 'kv-key',
+          placeholder: t('Key'),
+          value: key,
+          style: {
+            width: '40%',
+            padding: '4px',
+            backgroundColor: '#10242e',
+            color: '#e3faff',
+            border: '1px solid #397080',
+            boxSizing: 'border-box',
+          },
+        }),
+        h('input', {
+          name: 'kv-value',
+          placeholder: t('Value'),
+          value,
+          style: {
+            width: '50%',
+            padding: '4px',
+            backgroundColor: '#10242e',
+            color: '#e3faff',
+            border: '1px solid #397080',
+            boxSizing: 'border-box',
+          },
+        }),
+        h(
+          UiButton,
+          {
+            style: { width: '10%', cursor: 'pointer' },
+            onClick: () => row.remove(),
+          },
+          () => '×',
+        ),
+      ],
+    };
+    render(h(KeyValRow), row);
 
-    const valInput = document.createElement('input');
-    valInput.name = 'kv-value';
-    valInput.placeholder = 'Value';
-    valInput.value = value;
-    valInput.style.width = '50%';
-    valInput.style.padding = '4px';
-    valInput.style.backgroundColor = '#10242e';
-    valInput.style.color = '#e3faff';
-    valInput.style.border = '1px solid #397080';
-    valInput.style.boxSizing = 'border-box';
-
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.textContent = '×';
-    delBtn.style.width = '10%';
-    delBtn.style.cursor = 'pointer';
-    delBtn.addEventListener('click', () => row.remove());
-
-    row.append(keyInput, valInput, delBtn);
     this._kvContainer.appendChild(row);
   }
 

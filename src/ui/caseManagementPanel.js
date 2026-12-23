@@ -1,3 +1,6 @@
+import { h, render } from 'vue';
+import { t } from '../i18n/index.js';
+import UiButton from './kit/UiButton.vue';
 import { UiLifetime } from './uiLifetime.js';
 
 /**
@@ -40,17 +43,28 @@ export class CaseManagementPanel {
     header.className = 'panel-header';
     const title = document.createElement('span');
     title.className = 'panel-title';
-    title.textContent = 'CASES';
+    title.textContent = t('CASES');
     const divider = document.createElement('span');
     divider.className = 'panel-divider';
-    const collapseBtn = document.createElement('button');
-    collapseBtn.className = 'panel-collapse-btn';
-    collapseBtn.dataset.collapseTarget = 'case-management-panel';
-    collapseBtn.textContent = '+';
-    collapseBtn.setAttribute('aria-expanded', 'false');
-    collapseBtn.setAttribute('aria-label', 'Collapse Investigation Cases');
 
-    header.append(title, divider, collapseBtn);
+    header.append(title, divider);
+    // The collapse toggle is the kit's button; PanelChrome still finds it by
+    // its class and data-collapse-target. nativeTitle keeps the accessible
+    // name a bare aria-label, as the hand-written button had.
+    render(
+      h(
+        UiButton,
+        {
+          class: 'panel-collapse-btn',
+          'data-collapse-target': 'case-management-panel',
+          'aria-expanded': 'false',
+          label: t('Collapse Investigation Cases'),
+          nativeTitle: false,
+        },
+        () => '+',
+      ),
+      header,
+    );
 
     const content = document.createElement('div');
     content.className = 'panel-content';
@@ -70,24 +84,30 @@ export class CaseManagementPanel {
     actions.style.padding = '12px';
     actions.style.borderTop = '1px solid #397080';
 
-    const createBtn = document.createElement('button');
-    createBtn.className = 'case-btn create-case-btn';
-    createBtn.textContent = 'New Case';
-    createBtn.style.width = '100%';
-    createBtn.style.padding = '8px';
-    createBtn.style.backgroundColor = '#10242e';
-    createBtn.style.color = '#e3faff';
-    createBtn.style.border = '1px solid #397080';
-    createBtn.style.cursor = 'pointer';
-
-    createBtn.addEventListener('click', () => {
-      const name = prompt('Enter case name:');
-      if (name) {
-        this.caseManager.createCase(name);
-      }
-    });
-
-    actions.appendChild(createBtn);
+    render(
+      h(
+        UiButton,
+        {
+          class: 'case-btn create-case-btn',
+          style: {
+            width: '100%',
+            padding: '8px',
+            backgroundColor: '#10242e',
+            color: '#e3faff',
+            border: '1px solid #397080',
+            cursor: 'pointer',
+          },
+          onClick: () => {
+            const name = prompt('Enter case name:');
+            if (name) {
+              this.caseManager.createCase(name);
+            }
+          },
+        },
+        () => t('New Case'),
+      ),
+      actions,
+    );
     content.append(phoneSection, listContainer, actions);
     inner.appendChild(header);
     inner.appendChild(content);
@@ -95,7 +115,7 @@ export class CaseManagementPanel {
     this._panel.appendChild(inner);
 
     this._listContainer = listContainer;
-    this._collapseBtn = collapseBtn;
+    this._collapseBtn = header.querySelector('.panel-collapse-btn');
   }
 
   /**
@@ -120,12 +140,13 @@ export class CaseManagementPanel {
 
     const icon = document.createElement('span');
     icon.className = 'phone-icon';
+    // i18n-ignore: phone emoji icon, not translatable copy
     icon.textContent = '\uD83D\uDCF1';
     icon.style.fontSize = '14px';
 
     const title = document.createElement('span');
     title.className = 'phone-osint-title';
-    title.textContent = 'Phone OSINT';
+    title.textContent = t('Phone OSINT');
     title.style.fontSize = '12px';
     title.style.fontWeight = '600';
     title.style.color = '#e3faff';
@@ -139,43 +160,54 @@ export class CaseManagementPanel {
     inputRow.style.display = 'flex';
     inputRow.style.gap = '6px';
 
-    const input = document.createElement('input');
-    input.type = 'tel';
-    input.className = 'phone-osint-input';
-    input.placeholder = 'Enter phone number (e.g., 214-555-1234)';
-    input.style.flex = '1';
-    input.style.padding = '6px 8px';
-    input.style.backgroundColor = '#10242e';
-    input.style.color = '#e3faff';
-    input.style.border = '1px solid #397080';
-    input.style.borderRadius = '4px';
-    input.style.fontSize = '12px';
-    input.style.outline = 'none';
-
-    // Lookup button
-    const lookupBtn = document.createElement('button');
-    lookupBtn.className = 'phone-osint-lookup-btn';
-    lookupBtn.textContent = 'Lookup';
-    lookupBtn.style.padding = '6px 12px';
-    lookupBtn.style.backgroundColor = '#105676';
-    lookupBtn.style.color = '#e3faff';
-    lookupBtn.style.border = '1px solid #397080';
-    lookupBtn.style.borderRadius = '4px';
-    lookupBtn.style.cursor = 'pointer';
-    lookupBtn.style.fontSize = '12px';
-    lookupBtn.style.fontWeight = '500';
-    lookupBtn.style.whiteSpace = 'nowrap';
-
-    lookupBtn.addEventListener('click', () => this._handlePhoneLookup(input));
-
-    // Keyboard shortcut (Enter key)
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        this._handlePhoneLookup(input);
-      }
-    });
-
-    inputRow.append(input, lookupBtn);
+    // The kit has no field control, so the tel input is a plain h('input')
+    // (the kit's own UiSlider builds one the same way) and the Lookup action
+    // is the kit's button; both render into this row as one fragment.
+    const InputRow = {
+      render: () => [
+        h('input', {
+          type: 'tel',
+          class: 'phone-osint-input',
+          placeholder: t('Enter phone number (e.g., 214-555-1234)'),
+          style: {
+            flex: '1',
+            padding: '6px 8px',
+            backgroundColor: '#10242e',
+            color: '#e3faff',
+            border: '1px solid #397080',
+            borderRadius: '4px',
+            fontSize: '12px',
+            outline: 'none',
+          },
+          // Keyboard shortcut (Enter key)
+          onKeydown: (e) => {
+            if (e.key === 'Enter') {
+              this._handlePhoneLookup(e.target);
+            }
+          },
+        }),
+        h(
+          UiButton,
+          {
+            class: 'phone-osint-lookup-btn',
+            style: {
+              padding: '6px 12px',
+              backgroundColor: '#105676',
+              color: '#e3faff',
+              border: '1px solid #397080',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              fontSize: '12px',
+              fontWeight: '500',
+              whiteSpace: 'nowrap',
+            },
+            onClick: () => this._handlePhoneLookup(this._phoneInput),
+          },
+          () => t('Lookup'),
+        ),
+      ],
+    };
+    render(h(InputRow), inputRow);
 
     // Status message area
     const status = document.createElement('div');
@@ -185,13 +217,15 @@ export class CaseManagementPanel {
     status.style.marginTop = '6px';
     status.style.minHeight = '16px';
     status.style.fontStyle = 'italic';
-    status.textContent = 'Create a case first, then enter a phone number to lookup';
+    status.textContent = t(
+      'Create a case first, then enter a phone number to lookup',
+    );
 
     section.append(header, inputRow, status);
 
-    this._phoneInput = input;
+    this._phoneInput = inputRow.querySelector('.phone-osint-input');
     this._phoneStatus = status;
-    this._lookupBtn = lookupBtn;
+    this._lookupBtn = inputRow.querySelector('.phone-osint-lookup-btn');
 
     console.log('[CaseManagementPanel] Phone OSINT section created:', {
       hasPhoneInput: Boolean(this._phoneInput),
@@ -221,14 +255,14 @@ export class CaseManagementPanel {
     
     if (!phoneNumber) {
       console.warn('[CaseManagementPanel] Empty phone number');
-      this._phoneStatus.textContent = 'Please enter a phone number.';
+      this._phoneStatus.textContent = t('Please enter a phone number.');
       this._phoneStatus.style.color = '#ff6b6b';
       return;
     }
 
     if (!this.osintService) {
       console.error('[CaseManagementPanel] osintService is null/undefined!');
-      this._phoneStatus.textContent = 'OSINT service not available.';
+      this._phoneStatus.textContent = t('OSINT service not available.');
       this._phoneStatus.style.color = '#ff6b6b';
       return;
     }
@@ -239,7 +273,7 @@ export class CaseManagementPanel {
     
     if (!activeCaseId) {
       console.warn('[CaseManagementPanel] No active case ID');
-      this._phoneStatus.textContent = 'Please create or select a case first.';
+      this._phoneStatus.textContent = t('Please create or select a case first.');
       this._phoneStatus.style.color = '#ff6b6b';
       return;
     }
@@ -247,7 +281,7 @@ export class CaseManagementPanel {
     // Set loading state
     this._lookupBtn.textContent = '...';
     this._lookupBtn.disabled = true;
-    this._phoneStatus.textContent = 'Looking up phone number...';
+    this._phoneStatus.textContent = t('Looking up phone number...');
     this._phoneStatus.style.color = '#8ab4c0';
 
     try {
@@ -283,15 +317,19 @@ export class CaseManagementPanel {
         window.dispatchEvent(new CustomEvent('case:updated'));
       } else {
         console.error('[CaseManagementPanel] Lookup failed:', result.error);
-        this._phoneStatus.textContent = `Lookup failed: ${result.error || 'Unknown error'}`;
+        this._phoneStatus.textContent = t('Lookup failed: {error}', {
+          error: result.error || 'Unknown error',
+        });
         this._phoneStatus.style.color = '#ff6b6b';
       }
     } catch (error) {
       console.error('[CaseManagementPanel] Phone OSINT lookup error:', error);
-      this._phoneStatus.textContent = `Error: ${error.message || 'Lookup failed'}`;
+      this._phoneStatus.textContent = t('Error: {message}', {
+        message: error.message || 'Lookup failed',
+      });
       this._phoneStatus.style.color = '#ff6b6b';
     } finally {
-      this._lookupBtn.textContent = 'Lookup';
+      this._lookupBtn.textContent = t('Lookup');
       this._lookupBtn.disabled = false;
     }
   }
@@ -347,26 +385,34 @@ export class CaseManagementPanel {
       
       // Add delete button for active case
       if (c.id === activeCaseId) {
-        const deleteBtn = document.createElement('button');
-        deleteBtn.className = 'delete-case-btn';
-        deleteBtn.textContent = 'Delete';
-        deleteBtn.style.padding = '2px 6px';
-        deleteBtn.style.backgroundColor = '#ff4d4d';
-        deleteBtn.style.color = '#fff';
-        deleteBtn.style.border = 'none';
-        deleteBtn.style.borderRadius = '3px';
-        deleteBtn.style.cursor = 'pointer';
-        deleteBtn.style.fontSize = '10px';
-        deleteBtn.style.marginLeft = '8px';
-        
-        deleteBtn.addEventListener('click', (e) => {
-          e.stopPropagation(); // Prevent triggering case selection
-          if (confirm(`Are you sure you want to delete case "${c.name}"?`)) {
-            this.caseManager.deleteCase(c.id);
-          }
-        });
-        
-        item.appendChild(deleteBtn);
+        // The kit's button, rendered into the row after its name; its click
+        // still stops propagation, and the confirm/delete flow is unchanged.
+        render(
+          h(
+            UiButton,
+            {
+              class: 'delete-case-btn',
+              style: {
+                padding: '2px 6px',
+                backgroundColor: '#ff4d4d',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '3px',
+                cursor: 'pointer',
+                fontSize: '10px',
+                marginLeft: '8px',
+              },
+              onClick: (e) => {
+                e.stopPropagation(); // Prevent triggering case selection
+                if (confirm(`Are you sure you want to delete case "${c.name}"?`)) {
+                  this.caseManager.deleteCase(c.id);
+                }
+              },
+            },
+            () => t('Delete'),
+          ),
+          item,
+        );
       }
       
       this._listContainer.appendChild(item);
