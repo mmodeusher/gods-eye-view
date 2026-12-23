@@ -238,22 +238,40 @@ export class OSINTCache {
    * @private
    */
   _loadFromStorage() {
+    let data;
     try {
-      const data = localStorage.getItem('gev_osint_cache');
-      if (data) {
-        // Saved as an array of [key, entry] pairs (see _saveToStorage and
-        // AnnotationPersistence); iterate it directly instead of calling
-        // .forEach on a plain object, which threw and cleared the cache.
-        const entries = JSON.parse(data);
-        for (const [key, entry] of entries) {
-          if (!this._isExpired(entry)) {
-            this._cache.set(key, entry);
-          }
-        }
-      }
+      data = localStorage.getItem('gev_osint_cache');
+    } catch {
+      return; // storage unavailable
+    }
+    if (!data) return;
+    let entries;
+    try {
+      entries = JSON.parse(data);
     } catch (e) {
       console.warn('[OSINTCache] Failed to load cache from localStorage:', e);
       this._cache.clear();
+      return;
+    }
+    if (!Array.isArray(entries)) {
+      // A pre-hardening save wrote a keyed object, which nothing can iterate
+      // as pairs: treat it as empty and drop it, so the legacy payload cannot
+      // warn on every load until the cache re-saves.
+      this._cache.clear();
+      try {
+        localStorage.removeItem('gev_osint_cache');
+      } catch {
+        // storage unavailable
+      }
+      console.warn(
+        '[OSINTCache] Failed to load cache from localStorage: a legacy-format payload was cleared.',
+      );
+      return;
+    }
+    for (const [key, entry] of entries) {
+      if (!this._isExpired(entry)) {
+        this._cache.set(key, entry);
+      }
     }
   }
 
