@@ -241,12 +241,15 @@ export class OSINTCache {
     try {
       const data = localStorage.getItem('gev_osint_cache');
       if (data) {
+        // Saved as an array of [key, entry] pairs (see _saveToStorage and
+        // AnnotationPersistence); iterate it directly instead of calling
+        // .forEach on a plain object, which threw and cleared the cache.
         const entries = JSON.parse(data);
-        entries.forEach(([key, entry]) => {
+        for (const [key, entry] of entries) {
           if (!this._isExpired(entry)) {
             this._cache.set(key, entry);
           }
-        });
+        }
       }
     } catch (e) {
       console.warn('[OSINTCache] Failed to load cache from localStorage:', e);
@@ -260,8 +263,8 @@ export class OSINTCache {
    */
   _saveToStorage() {
     try {
-      const data = Object.fromEntries(this._cache);
-      localStorage.setItem('gev_osint_cache', JSON.stringify(data));
+      const data = JSON.stringify(Array.from(this._cache.entries()));
+      localStorage.setItem('gev_osint_cache', data);
     } catch (e) {
       console.warn('[OSINTCache] Failed to save cache to localStorage:', e);
     }
