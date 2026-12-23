@@ -112,3 +112,35 @@ test('a malformed storage payload clears the cache instead of throwing', (t) => 
     ),
   );
 });
+
+test('a legacy-format payload is dropped once, not warned about forever', (t) => {
+  // The pre-hardening saver wrote a keyed object. The loader treats it as
+  // empty and drops it, so the second load over the same storage finds
+  // nothing to tolerate: one warning, not one per load.
+  const storage = fakeStorage(t, {
+    gev_osint_cache: '{"phone:+15125550123":{"data":1}}',
+  });
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  t.after(() => {
+    console.warn = original;
+  });
+  const cache = new OSINTCache();
+  assert.equal(cache.size(), 0);
+  assert.equal(
+    storage.has('gev_osint_cache'),
+    false,
+    'the legacy payload is dropped from storage',
+  );
+  const reopened = new OSINTCache();
+  assert.equal(reopened.size(), 0);
+  assert.equal(
+    warnings.length,
+    1,
+    'the legacy payload warns once, not on every load',
+  );
+  // A save after the tolerance writes the current pair format back.
+  reopened.set('geo:ac:512', { city: 'Austin' });
+  assert.ok(Array.isArray(JSON.parse(storage.get('gev_osint_cache'))));
+});
