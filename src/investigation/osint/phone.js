@@ -3,11 +3,14 @@
  *
  * Provides phone number parsing, validation, geolocation, and correlation
  * for the OSINT investigation system. Uses local databases (NANP area codes,
- * timezone mappings) without requiring external APIs.
+ * timezone mappings) without requiring external APIs. International numbers
+ * are parsed with libphonenumber-js (MIT code / Apache-2.0 metadata), which
+ * bundles its metadata locally — no external APIs.
  *
  * @module osint/phone
  */
 
+import { parsePhoneNumber as parseInternational } from 'libphonenumber-js/max';
 import {
   getAreaCodeInfo,
   findNearestCity,
@@ -35,7 +38,8 @@ import {
  * @property {string} e164 - E.164 formatted number (+15551234567)
  * @property {string} national - National format (555-123-4567)
  * @property {string} [international] - International format with country code
- * @property {string} [countryCode] - ISO country code (default: "US")
+ * @property {string} [countryCode] - ISO country code (default: "US";
+ *   international numbers report the detected country, e.g. "GB")
  * @property {string} [areaCode] - 3-digit area code
  * @property {string} [exchange] - 3-digit exchange (prefix)
  * @property {string} [lineNumber] - Last 4 digits
@@ -83,34 +87,19 @@ export function parsePhoneNumber(input) {
   let nationalNumber = cleaned;
 
   if (cleaned.startsWith('+')) {
-    const possibleCC = cleaned.substring(1, 4);
-
     if (cleaned.startsWith('+1')) {
       // +1 is country code for US/Canada (NANP). E.164 country codes run
       // 1-3 digits, but every code starting with 1 is the single-digit
-      // NANP code, so it must be checked before the generic 3-digit
-      // international match below.
+      // NANP code, so it must be checked before the international branch
+      // below.
       countryCode = 'US';
       nationalNumber = cleaned.substring(2);
-    } else if (/\d{3}/.test(possibleCC)) {
-      // Non-NANP number - return as international
-      return {
-        isValid: true,
-        original,
-        e164: cleaned,
-        national: cleaned,
-        countryCode: 'INTL',
-        type: 'valid',
-      };
     } else {
-      console.warn('[parsePhoneNumber] Invalid country code format');
-      return {
-        isValid: false,
-        original,
-        e164: '',
-        national: '',
-        type: 'invalid',
-      };
+      // Non-NANP number: libphonenumber-js detects the country, validates
+      // strictly, and reports the number type for every country. (The
+      // hand-rolled branch this replaced admitted only 3-digit country
+      // codes and validated nothing.)
+      return parseInternationalResult(original, cleaned);
     }
   } else if (cleaned.startsWith('1') && cleaned.length >= 10) {
     // Starts with 1 but no + prefix - likely NANP without country code
@@ -155,6 +144,81 @@ export function parsePhoneNumber(input) {
       type: 'invalid',
     };
   }
+}
+
+/**
+ * Map a libphonenumber-js number type onto this module's validation
+ * vocabulary (PhoneValidationResult).
+ * @param {string|undefined} type - libphonenumber-js number type
+ * @returns {PhoneValidationResult}
+ */
+function mapInternationalType(type) {
+  switch (type) {
+    case 'TOLL_FREE':
+      return 'toll-free';
+    case 'PREMIUM_RATE':
+      return 'premium';
+    case 'VOIP':
+      return 'voip';
+    case 'PAGER':
+      return 'pager';
+    default:
+      return 'valid';
+  }
+}
+
+/**
+ * Parse a non-NANP international number with libphonenumber-js.
+ *
+ * The library throws for numbers it cannot parse (unknown country codes,
+ * malformed input) and returns an object whose isValid() is false for
+ * numbers that parse but do not match a valid national pattern; both paths
+ * end in an invalid result with a console.warn diagnostic.
+ *
+ * @param {string} original - Original input string
+ * @param {string} cleaned - Input stripped to digits and leading +
+ * @returns {PhoneParseResult}
+ */
+function parseInternationalResult(original, cleaned) {
+  let phone;
+  try {
+    phone = parseInternational(cleaned);
+  } catch (error) {
+    console.warn(
+      '[parsePhoneNumber] Invalid international country code format:',
+      cleaned,
+      error,
+    );
+    return {
+      isValid: false,
+      original,
+      e164: '',
+      national: '',
+      type: 'invalid',
+    };
+  }
+
+  if (!phone.isValid()) {
+    console.warn('[parsePhoneNumber] Invalid international number:', cleaned);
+    return {
+      isValid: false,
+      original,
+      e164: '',
+      national: '',
+      type: 'invalid',
+      note: 'Invalid international number',
+    };
+  }
+
+  return {
+    isValid: true,
+    original,
+    e164: phone.format('E.164'),
+    national: phone.format('NATIONAL'),
+    international: phone.format('INTERNATIONAL'),
+    countryCode: phone.country || 'INTL',
+    type: mapInternationalType(phone.getType()),
+  };
 }
 
 /**

@@ -97,7 +97,11 @@ export class OSINTService {
     console.log('[OSINTService] resolver.resolve returned:', result);
 
     if (result.success) {
-      this._stats.cacheHits++;
+      // Only a result actually served from cache counts as a cache hit;
+      // every successful lookup is counted separately in successfulLookups.
+      if (result.source === 'cache') {
+        this._stats.cacheHits++;
+      }
       this._stats.successfulLookups++;
 
       // Save to case if requested
@@ -353,18 +357,6 @@ export class OSINTService {
     }
 
     return result;
-  }
-
-  /**
-   * Enhanced phone number correlation with ML enhancements
-   * @param {string} phoneNumber - Phone number to correlate
-   * @param {string} caseId - Case ID for correlation
-   * @returns {Promise<Object>} Enhanced correlation result
-   */
-  async enhancedCorrelatePhoneWithCase(phoneNumber, caseId) {
-    // ML module not implemented in this version - fallback to basic correlation
-    console.warn('[OSINTService] ML enhancement not available in this build');
-    return await this.correlatePhoneWithCase(phoneNumber, caseId);
   }
 
   /**
