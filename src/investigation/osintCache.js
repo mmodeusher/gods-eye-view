@@ -9,6 +9,23 @@
  */
 
 /**
+ * Per-vertical cache TTLs (plans/osint-ai-buildout.md §3.2): static data
+ * derived from bundled lists lives longest, AI summaries stay fresh, media
+ * analysis is expensive enough to keep for a day, and everything else
+ * defaults to the one-hour lookup TTL.
+ */
+export const CACHE_TTL = Object.freeze({
+  /** Default lookup TTL: 1 hour. */
+  DEFAULT_MS: 3_600_000,
+  /** Bundled-data derivations (area codes, domain/handle lists): 7 days. */
+  STATIC_DATA_MS: 604_800_000,
+  /** AI summaries: 1 hour. */
+  AI_SUMMARY_MS: 3_600_000,
+  /** Media analysis: 24 hours. */
+  MEDIA_ANALYSIS_MS: 86_400_000,
+});
+
+/**
  * Cache entry with metadata
  * @typedef {Object} CacheEntry
  * @property {any} data - The cached data
@@ -290,6 +307,17 @@ export class OSINTCache {
 }
 
 /**
+ * The TTL a lookup of this type should live for. Media analysis is the only
+ * vertical with its own TTL today; every other lookup keeps the one-hour
+ * default. Phase 4 of the OSINT buildout extends this map as verticals grow.
+ * @param {string} type - Resolver lookup type
+ * @returns {number} TTL in milliseconds
+ */
+export function cacheTtlForLookupType(type) {
+  return type === 'media' ? CACHE_TTL.MEDIA_ANALYSIS_MS : CACHE_TTL.DEFAULT_MS;
+}
+
+/**
  * Create a default OSINT cache instance
  * @returns {OSINTCache}
  */
@@ -332,6 +360,8 @@ export function createIdentityCacheKey(type, value) {
 
 export default {
   OSINTCache,
+  CACHE_TTL,
+  cacheTtlForLookupType,
   createDefaultCache,
   createPhoneCacheKey,
   createGeolocationCacheKey,

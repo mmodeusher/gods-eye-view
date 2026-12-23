@@ -9,7 +9,16 @@
  */
 
 import { resolvePhoneOSINT, parsePhoneNumber } from './osint/phone.js';
-import { createDefaultCache, createPhoneCacheKey } from './osintCache.js';
+import { resolveEmailOSINT } from './osint/email.js';
+import { resolveUsernameOSINT } from './osint/username.js';
+import { resolveDomainOrIpOSINT } from './osint/network.js';
+import { resolveMediaOSINT } from './osint/media.js';
+import { resolveCorrelationOSINT } from './osint/correlate.js';
+import {
+  createDefaultCache,
+  createPhoneCacheKey,
+  cacheTtlForLookupType,
+} from './osintCache.js';
 
 /**
  * OSINT Resolver class
@@ -51,6 +60,15 @@ export class OSINTResolver {
     this._handlers.set('geolocation', this._resolveGeolocation.bind(this));
     this._handlers.set('identity', this._resolveIdentity.bind(this));
     this._handlers.set('cctv', this._resolveCCTV.bind(this));
+    // The six verticals of the OSINT buildout (plans/osint-ai-buildout.md
+    // §3.2). Email/username/media/correlation are honest Phase 4 stubs;
+    // domain and ip share the network vertical's structural validation.
+    this._handlers.set('email', this._resolveEmail.bind(this));
+    this._handlers.set('username', this._resolveUsername.bind(this));
+    this._handlers.set('domain', this._resolveDomainOrIp.bind(this));
+    this._handlers.set('ip', this._resolveDomainOrIp.bind(this));
+    this._handlers.set('media', this._resolveMedia.bind(this));
+    this._handlers.set('correlation', this._resolveCorrelation.bind(this));
   }
 
   /**
@@ -60,7 +78,7 @@ export class OSINTResolver {
    * Checks cache first, falls back to live resolution if cache miss.
    *
    * @param {Object} params - Lookup parameters
-   * @param {'phone' | 'geolocation' | 'identity' | 'cctv'} params.type - Lookup type
+   * @param {'phone' | 'phone-correlation' | 'geolocation' | 'identity' | 'cctv' | 'email' | 'username' | 'domain' | 'ip' | 'media' | 'correlation'} params.type - Lookup type
    * @param {string} params.value - Primary lookup value (e.g., phone number)
    * @param {Object} [params.context] - Additional context (e.g., caseId, location)
    * @returns {Promise<OSINTLookupResult>}
@@ -123,11 +141,12 @@ export class OSINTResolver {
       const result = await handler(params);
       console.log('[OSINTResolver] Handler returned:', result);
 
-      // Cache successful results
+      // Cache successful results, with the TTL the lookup type deserves.
       if (result.success && this.enableCache) {
         console.log('[OSINTResolver] Caching result for key:', cacheKey);
         this.cache.set(cacheKey, result, {
           tags: [params.type, params.value],
+          ttl: cacheTtlForLookupType(params.type),
         });
       }
 
@@ -243,7 +262,7 @@ export class OSINTResolver {
       success: true,
       type: 'identity',
       status: 'pending',
-      note: 'Identity correlation requires case context. Use osintService.correlateWithCase() instead.',
+      note: 'Identity correlation lives in the correlation vertical (src/investigation/osint/correlate.js, Phase 4). Use osintService.investigate() with case context.',
       timestamp: new Date().toISOString(),
     };
   }
@@ -261,9 +280,67 @@ export class OSINTResolver {
       success: true,
       type: 'cctv',
       status: 'pending',
-      note: 'CCTV discovery requires geospatial context. Use osintService.discoverCameras() instead.',
+      note: 'CCTV discovery is not yet wired: osintService.discoverCamerasNear() returns location context only. The CCTV enrichment rides the phone and correlation verticals (Phase 4).',
       timestamp: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Resolve an email address through the email vertical (Phase 4 stub).
+   * @param {Object} params - Lookup parameters
+   * @returns {Promise<OSINTLookupResult>}
+   * @private
+   */
+  _resolveEmail(params) {
+    const data = resolveEmailOSINT(params.value);
+    return { ...data, type: params.type };
+  }
+
+  /**
+   * Resolve a username/handle through the username vertical (Phase 4 stub).
+   * @param {Object} params - Lookup parameters
+   * @returns {Promise<OSINTLookupResult>}
+   * @private
+   */
+  _resolveUsername(params) {
+    const data = resolveUsernameOSINT(params.value);
+    return { ...data, type: params.type };
+  }
+
+  /**
+   * Resolve a domain, IP address or URL through the domain/IP vertical.
+   * Structural validation is real and local this phase; infrastructure
+   * enrichment is an honest Phase 4 stub.
+   * @param {Object} params - Lookup parameters
+   * @returns {Promise<OSINTLookupResult>}
+   * @private
+   */
+  _resolveDomainOrIp(params) {
+    const data = resolveDomainOrIpOSINT(params.value);
+    return { ...data, type: params.type };
+  }
+
+  /**
+   * Resolve a media reference through the media vertical (Phase 4 stub).
+   * @param {Object} params - Lookup parameters
+   * @returns {Promise<OSINTLookupResult>}
+   * @private
+   */
+  _resolveMedia(params) {
+    const data = resolveMediaOSINT(params.value);
+    return { ...data, type: params.type };
+  }
+
+  /**
+   * Resolve free-text entity correlation through the correlation vertical
+   * (Phase 4 stub).
+   * @param {Object} params - Lookup parameters
+   * @returns {Promise<OSINTLookupResult>}
+   * @private
+   */
+  _resolveCorrelation(params) {
+    const data = resolveCorrelationOSINT(params.value);
+    return { ...data, type: params.type };
   }
 
   /**
