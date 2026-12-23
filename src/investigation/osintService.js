@@ -26,6 +26,51 @@ import {
 } from './osint/ai/localModelClient.js';
 import { createAiStatus } from './osint/ai/aiStatus.js';
 import { createOsintAi } from './osint/ai/osintAi.js';
+import { detectInputKind, handlerForKind } from './osint/osintInputKind.js';
+
+/**
+ * Flatten a successful lookup result into the findings the workbench
+ * renders: deterministic facts only, never invented ones. Stubs and failed
+ * lookups yield no findings.
+ * @param {string} kind - Detected input kind
+ * @param {Object} lookup - Resolver result
+ * @returns {Array<{ label: string, value: unknown }>}
+ */
+function describeFindings(kind, lookup) {
+  if (!lookup || lookup.success !== true) return [];
+  const findings = [];
+  const push = (label, value) => {
+    if (value != null && value !== '') findings.push({ label, value });
+  };
+  if (kind === 'phone') {
+    push(
+      'Number',
+      lookup.parsed?.e164 || lookup.parsed?.national || lookup.phoneNumber,
+    );
+    const geo = lookup.geolocation;
+    if (geo?.city && geo?.state) {
+      push('Area location', `${geo.city}, ${geo.state}`);
+    }
+    push(
+      'Carrier (estimated)',
+      lookup.carrier?.type || lookup.parsed?.carrierType,
+    );
+    if (lookup.tollFree) push('Toll-free', true);
+    if (lookup.premiumRate) push('Premium-rate', true);
+  } else if (kind === 'domain' || kind === 'ip' || kind === 'url') {
+    push('Structure', lookup.kind);
+    const structural = lookup.structural;
+    if (structural) {
+      push('Address class', structural.addressClass);
+      push('Private', structural.isPrivate);
+      push('Reserved', structural.isReserved);
+      if (Array.isArray(structural.labels)) {
+        push('Labels', structural.labels.join('.'));
+      }
+    }
+  }
+  return findings;
+}
 
 /**
  * localStorage key holding the AI configuration (`{ baseUrl, model }`),
@@ -59,6 +104,8 @@ function readAiConfig() {
  * OSINT Service class
  *
  * Main facade for OSINT operations. Provides:
+ * - Universal investigation: kind detection + six-vertical routing
+ *   (`investigate()`, plan Phase 2)
  * - Phone number OSINT lookups
  * - Geolocation correlation
  * - Identity correlation with cases
@@ -268,6 +315,149 @@ export class OSINTService {
       maxTokens: 512,
       ...(timeoutMs != null ? { timeoutMs } : {}),
     });
+  }
+
+  // ── Universal investigation entry (six verticals) ──────────────────────────
+
+  /**
+   * Investigate any input: detect its kind, route it to the matching
+   * vertical handler through the resolver, and return a structured result
+   * the workbench can render. Deterministic by default — no AI call is made
+   * unless `options.withAi` is set, in which case the AI summary and lead
+   * suggestions are attached on top of the deterministic facts.
+   *
+   * @param {unknown} input - Raw investigator input (phone, email, handle,
+   *   domain, IP, URL, media reference or free text)
+   * @param {Object} [options]
+   * @param {string} [options.caseId] - Associate results with a case
+   * @param {boolean} [options.forceRefresh=false] - Bypass cache
+   * @param {boolean} [options.withAi=false] - Attach AI summary + leads
+   * @param {number} [options.timeoutMs] - AI timeout when withAi
+   * @param {AbortSignal} [options.signal] - AI abort signal when withAi
+   * @returns {Promise<InvestigationResult>}
+   */
+  async investigate(input, options = {}) {
+    return this._investigateAs({
+      kind: detectInputKind(input),
+      input,
+      options,
+    });
+  }
+
+  /**
+   * Look up an email address (email vertical — Phase 4 stub).
+   * @param {string} email
+   * @param {Object} [options] - Same options as {@link investigate}
+   * @returns {Promise<InvestigationResult>}
+   */
+  async lookupEmail(email, options = {}) {
+    return this._investigateAs({ kind: 'email', input: email, options });
+  }
+
+  /**
+   * Look up a username/handle (username vertical — Phase 4 stub).
+   * @param {string} handle
+   * @param {Object} [options] - Same options as {@link investigate}
+   * @returns {Promise<InvestigationResult>}
+   */
+  async lookupUsername(handle, options = {}) {
+    return this._investigateAs({ kind: 'username', input: handle, options });
+  }
+
+  /**
+   * Look up a domain or IP address (domain/IP vertical). Structural
+   * validation is real this phase; infrastructure enrichment is a Phase 4
+   * stub.
+   * @param {string} value - Domain, IPv4/IPv6 address or URL
+   * @param {Object} [options] - Same options as {@link investigate}
+   * @returns {Promise<InvestigationResult>}
+   */
+  async lookupDomainOrIp(value, options = {}) {
+    const detected = detectInputKind(value);
+    return this._investigateAs({
+      kind: detected === 'ip' ? 'ip' : 'domain',
+      input: value,
+      options,
+    });
+  }
+
+  /**
+   * Analyze a media reference (media vertical — Phase 4 stub).
+   * @param {string} reference - Media file reference
+   * @param {Object} [options] - Same options as {@link investigate}
+   * @returns {Promise<InvestigationResult>}
+   */
+  async analyzeMedia(reference, options = {}) {
+    return this._investigateAs({ kind: 'media', input: reference, options });
+  }
+
+  /**
+   * Shared investigate path: force a kind, route through the resolver,
+   * count stats, and shape the workbench result.
+   * @param {{ kind: string, input: unknown, options: Object }} request
+   * @returns {Promise<InvestigationResult>}
+   * @private
+   */
+  async _investigateAs({ kind, input, options }) {
+    const handler = handlerForKind(kind);
+    const value = typeof input === 'string' ? input : String(input ?? '');
+
+    this._stats.totalLookups++;
+    const lookup = await this.resolver.resolve({
+      type: handler,
+      value,
+      context: {
+        caseId: options.caseId,
+        forceRefresh: options.forceRefresh,
+      },
+    });
+
+    if (lookup.success) {
+      // Only a result actually served from cache counts as a cache hit.
+      if (lookup.source === 'cache') {
+        this._stats.cacheHits++;
+      }
+      this._stats.successfulLookups++;
+    } else {
+      this._stats.failedLookups++;
+    }
+
+    /** @type {InvestigationResult} */
+    const investigation = {
+      kind,
+      handler,
+      input: value,
+      success: lookup.success === true,
+      source: lookup.source || 'live',
+      stub: lookup.stub === true,
+      findings: describeFindings(kind, lookup),
+      leads: [],
+      note: lookup.error || lookup.note || null,
+      timestamp: lookup.timestamp || new Date().toISOString(),
+    };
+
+    if (options.withAi === true) {
+      const aiOptions = {
+        ...(options.timeoutMs != null ? { timeoutMs: options.timeoutMs } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+      };
+      const summary = await this.summarizeHits({
+        kind,
+        result: lookup,
+        ...aiOptions,
+      });
+      investigation.summary = { ai: summary.ai, text: summary.text };
+      const leads = await this.suggestLeads({
+        kind,
+        result: lookup,
+        ...aiOptions,
+      });
+      investigation.leads = Array.isArray(leads.data?.leads)
+        ? leads.data.leads
+        : [];
+    }
+
+    return investigation;
   }
 
   /**
@@ -672,6 +862,27 @@ export class OSINTService {
     this.apiConfig = { ...this.apiConfig, ...config };
   }
 }
+
+/**
+ * @typedef {Object} InvestigationFinding
+ * @property {string} label - Human-readable fact name
+ * @property {unknown} value - The deterministic fact itself
+ */
+
+/**
+ * @typedef {Object} InvestigationResult
+ * @property {'phone' | 'email' | 'ip' | 'media' | 'domain' | 'url' | 'username' | 'text'} kind - Detected input kind
+ * @property {string} handler - Resolver handler the kind routed to
+ * @property {string} input - The raw input as investigated
+ * @property {boolean} success - Whether the vertical produced a result
+ * @property {'cache' | 'live'} source - Where the result came from
+ * @property {boolean} stub - True when the vertical is a Phase 4 stub
+ * @property {InvestigationFinding[]} findings - Deterministic facts to render
+ * @property {string[]} leads - Next-step hints (empty unless withAi)
+ * @property {string | null} note - Honest status/error message, if any
+ * @property {{ ai: boolean, text: string }} [summary] - AI summary (withAi only)
+ * @property {string} timestamp - ISO timestamp of the investigation
+ */
 
 /**
  * @typedef {Object} CorrelationResult

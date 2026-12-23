@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { OSINTResolver } from './osintResolver.js';
+import { OSINTCache, CACHE_TTL } from './osintCache.js';
+
+/** A resolver with an in-memory cache (no localStorage) and quiet tracing. */
+function quietResolver(t) {
+  const original = { log: console.log, warn: console.warn, error: console.error };
+  console.log = () => {};
+  console.warn = () => {};
+  console.error = () => {};
+  t.after(() => Object.assign(console, original));
+  return new OSINTResolver({
+    cache: new OSINTCache({ useStorage: false }),
+  });
+}
+
+// ── Handler registration ─────────────────────────────────────────────────────
+
+test('the six verticals plus the legacy types all have handlers', (t) => {
+  const resolver = quietResolver(t);
+  for (const type of [
+    'phone',
+    'phone-correlation',
+    'geolocation',
+    'identity',
+    'cctv',
+    'email',
+    'username',
+    'domain',
+    'ip',
+    'media',
+    'correlation',
+  ]) {
+    assert.ok(resolver._handlers.has(type), `${type} has no handler`);
+  }
+});
+
+test('an unregistered type fails honestly', async (t) => {
+  const resolver = quietResolver(t);
+  const result = await resolver.resolve({ type: 'banana', value: 'x' });
+  assert.equal(result.success, false);
+  assert.match(result.error, /No handler registered/);
+});
+
+// ── Routing per kind ─────────────────────────────────────────────────────────
+
+test('email routing reaches the honest Phase 4 stub', async (t) => {
+  const resolver = quietResolver(t);
+  const result = await resolver.resolve({
+    type: 'email',
+    value: 'someone@example.com',
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.type, 'email');
+  assert.equal(result.stub, true);
+  assert.match(result.error, /not yet implemented/i);
+});
+
+test('username routing reaches the honest Phase 4 stub', async (t) => {
+  const resolver = quietResolver(t);
+  const result = await resolver.resolve({
+    type: 'username',
+    value: '@casey_dev',
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.stub, true);
+  assert.match(result.error, /not yet implemented/i);
+});
+
+test('media routing reaches the honest Phase 4 stub', async (t) => {
+  const resolver = quietResolver(t);
+  const result = await resolver.resolve({
+    type: 'media',
+    value: 'IMG_1234.JPG',
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.stub, true);
+  assert.match(result.error, /not yet implemented/i);
+});
+
+test('correlation routing reaches the honest Phase 4 stub', async (t) => {
+  const resolver = quietResolver(t);
+  const result = await resolver.resolve({
+    type: 'correlation',
+    value: 'who was at the warehouse',
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.stub, true);
+  assert.match(result.error, /not yet implemented/i);
+});
+
+test('domain routing reports structural validation, flagged as a stub', async (t) => {
+  const resolver = quietResolver(t);
+  const result = await resolver.resolve({ type: 'domain', value: 'example.com' });
+  assert.equal(result.success, true);
+  assert.equal(result.type, 'domain');
+  assert.equal(result.kind, 'domain');
+  assert.equal(result.stub, true);
+  assert.deepEqual(result.structural.labels, ['example', 'com']);
+});
+
+test('ip routing reports structural validation, flagged as a stub', async (t) => {
+  const resolver = quietResolver(t);
+  const result = await resolver.resolve({ type: 'ip', value: '192.168.1.1' });
+  assert.equal(result.success, true);
+  assert.equal(result.type, 'ip');
+  assert.equal(result.kind, 'ipv4');
+  assert.equal(result.structural.addressClass, 'private');
+  assert.equal(result.structural.isPrivate, true);
+});
+
+test('the identity and cctv placeholders point at the real verticals', async (t) => {
+  const resolver = quietResolver(t);
+  const identity = await resolver.resolve({ type: 'identity', value: 'x' });
+  assert.equal(identity.status, 'pending');
+  assert.match(identity.note, /correlate\.js/);
+  const cctv = await resolver.resolve({ type: 'cctv', value: 'x' });
+  assert.equal(cctv.status, 'pending');
+  assert.match(cctv.note, /discoverCamerasNear/);
+});
+
+// ── Cache integration ────────────────────────────────────────────────────────
+
+test('a successful lookup is cached and served from cache with its TTL', async (t) => {
+  const resolver = quietResolver(t);
+  const first = await resolver.resolve({ type: 'domain', value: 'example.com' });
+  assert.equal(first.source, undefined);
+
+  const key = 'domain:example.com';
+  assert.ok(resolver.cache.has(key), 'result was not cached');
+  const entry = resolver.cache._cache.get(key);
+  assert.equal(entry.ttl, CACHE_TTL.DEFAULT_MS);
+
+  const second = await resolver.resolve({ type: 'domain', value: 'example.com' });
+  assert.equal(second.source, 'cache');
+  assert.deepEqual(second.structural, first.structural);
+});
+
+test('failed stub lookups are never cached', async (t) => {
+  const resolver = quietResolver(t);
+  await resolver.resolve({ type: 'email', value: 'someone@example.com' });
+  // NB: OSINTCache.has() yields undefined (not false) for a missing key.
+  assert.ok(!resolver.cache.has('email:someone@example.com'));
+});
+
+test('a cached result survives a force context change', async (t) => {
+  const resolver = quietResolver(t);
+  await resolver.resolve({ type: 'domain', value: 'example.com' });
+  // The case-scoped key is distinct from the bare key.
+  const scoped = await resolver.resolve({
+    type: 'domain',
+    value: 'example.com',
+    context: { caseId: 'case-1' },
+  });
+  assert.notEqual(scoped.source, 'cache');
+  assert.ok(resolver.cache.has('domain:example.com:case-1'));
+});

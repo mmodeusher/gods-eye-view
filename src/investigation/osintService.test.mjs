@@ -259,6 +259,185 @@ test('configureAi refuses a heretic model name and keeps the default', (t) => {
   assert.equal(JSON.parse(data.get('gev_osint_ai')).model, DEFAULT_MODEL);
 });
 
+// ── investigate(): kind detection + six-vertical routing (Phase 2) ───────────
+
+/** A recording resolver that answers every lookup with `outcome`. */
+function recordingResolver(outcome) {
+  const requests = [];
+  return {
+    requests,
+    cache: { size: () => 0, stats: () => ({ entries: 0 }) },
+    resolve: async (params) => {
+      requests.push(params);
+      return typeof outcome === 'function' ? outcome(params) : outcome;
+    },
+  };
+}
+
+test('investigate detects kind and routes phone to the phone handler', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const result = await service.investigate('512-555-0123');
+  assert.equal(result.kind, 'phone');
+  assert.equal(result.handler, 'phone');
+  assert.equal(result.input, '512-555-0123');
+  assert.equal(result.success, true);
+  assert.equal(result.source, 'live');
+  assert.equal(result.stub, false);
+  assert.deepEqual(result.leads, []);
+  assert.ok(
+    result.findings.some(
+      (finding) => finding.label === 'Number' && finding.value === '+15125550123',
+    ),
+  );
+  assert.ok(!Number.isNaN(Date.parse(result.timestamp)));
+});
+
+test('investigate routes every detected kind to its vertical handler', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const resolver = recordingResolver({
+    success: true,
+    type: 'phone',
+    timestamp: '2026-12-23T00:00:00.000Z',
+  });
+  const service = new OSINTService({ resolver });
+  const expectations = [
+    ['512-555-0123', 'phone', 'phone'],
+    ['someone@example.com', 'email', 'email'],
+    ['@casey_dev', 'username', 'username'],
+    ['example.com', 'domain', 'domain'],
+    ['192.168.1.1', 'ip', 'ip'],
+    ['https://example.com/x', 'url', 'domain'],
+    ['IMG_1234.JPG', 'media', 'media'],
+    ['just some words', 'text', 'correlation'],
+  ];
+  for (const [input, kind, handler] of expectations) {
+    const result = await service.investigate(input);
+    assert.equal(result.kind, kind, input);
+    assert.equal(result.handler, handler, input);
+    assert.equal(resolver.requests.at(-1).type, handler, input);
+  }
+});
+
+test('stubbed verticals report honestly through investigate', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const stubbedKinds = [
+    ['someone@example.com', 'email'],
+    ['@casey_dev', 'username'],
+    ['IMG_1234.JPG', 'media'],
+    ['who was at the warehouse', 'text'],
+  ];
+  for (const [input, kind] of stubbedKinds) {
+    const result = await service.investigate(input);
+    assert.equal(result.kind, kind, input);
+    assert.equal(result.success, false, input);
+    assert.equal(result.stub, true, input);
+    // Honest stubs fabricate nothing: no findings, no invented fields.
+    assert.deepEqual(result.findings, [], input);
+    assert.match(result.note, /not yet implemented/i, input);
+    for (const banned of [
+      'geolocation',
+      'carrier',
+      'platforms',
+      'connections',
+      'summary',
+    ]) {
+      assert.equal(result[banned], undefined, `${input}: ${banned}`);
+    }
+  }
+});
+
+test('investigate reports domain/IP structural findings and keeps the stub flag', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const result = await service.investigate('192.168.1.1');
+  assert.equal(result.kind, 'ip');
+  assert.equal(result.success, true);
+  // Structural validation is real, but the vertical is still a Phase 4 stub.
+  assert.equal(result.stub, true);
+  const facts = Object.fromEntries(
+    result.findings.map((finding) => [finding.label, finding.value]),
+  );
+  assert.equal(facts['Structure'], 'ipv4');
+  assert.equal(facts['Address class'], 'private');
+  assert.equal(facts['Private'], true);
+  assert.match(result.note, /Phase 4/);
+});
+
+test('investigate counts cacheHits only for results served from cache', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const cached = new OSINTService({
+    resolver: recordingResolver({ success: true, type: 'domain', source: 'cache' }),
+  });
+  await cached.investigate('example.com');
+  let stats = cached.getStats();
+  assert.equal(stats.cacheHits, 1);
+  assert.equal(stats.successfulLookups, 1);
+
+  const fresh = new OSINTService({
+    resolver: recordingResolver({ success: true, type: 'domain' }),
+  });
+  await fresh.investigate('example.com');
+  stats = fresh.getStats();
+  assert.equal(stats.cacheHits, 0);
+  assert.equal(stats.successfulLookups, 1);
+});
+
+test('investigate stays deterministic unless withAi is set', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  let fetchCalls = 0;
+  const service = new OSINTService({
+    resolver: recordingResolver({ success: true, type: 'phone' }),
+    fetchImpl: async () => {
+      fetchCalls++;
+      throw new Error('offline');
+    },
+  });
+
+  const plain = await service.investigate('512-555-0123');
+  assert.equal(fetchCalls, 0, 'a plain investigate must not reach the model');
+  assert.equal(plain.summary, undefined);
+  assert.deepEqual(plain.leads, []);
+
+  const enriched = await service.investigate('512-555-0123', {
+    withAi: true,
+  });
+  assert.ok(fetchCalls > 0);
+  // No model answering: the deterministic fallbacks still fill the slots.
+  assert.equal(enriched.summary.ai, false);
+  assert.ok(typeof enriched.summary.text === 'string');
+  assert.ok(Array.isArray(enriched.leads));
+  assert.ok(enriched.leads.length > 0);
+});
+
+test('the explicit vertical wrappers force their handler regardless of shape', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const resolver = recordingResolver({
+    success: false,
+    type: 'email',
+    stub: true,
+    error: 'not yet implemented',
+  });
+  const service = new OSINTService({ resolver });
+  // Phone-shaped input, but the wrapper names the vertical explicitly.
+  await service.lookupEmail('+15125550123');
+  assert.equal(resolver.requests.at(-1).type, 'email');
+  await service.lookupUsername('example.com');
+  assert.equal(resolver.requests.at(-1).type, 'username');
+  await service.lookupDomainOrIp('192.168.1.1');
+  assert.equal(resolver.requests.at(-1).type, 'ip');
+  await service.analyzeMedia('notes.txt');
+  assert.equal(resolver.requests.at(-1).type, 'media');
+});
+
 test('AI tasks use the default model when the config names a heretic variant', async (t) => {
   fakeStorage(t, {
     gev_osint_ai: JSON.stringify({ model: 'qwen4-heretic:latest' }),

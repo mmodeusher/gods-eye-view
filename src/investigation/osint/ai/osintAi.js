@@ -11,20 +11,23 @@
  * fields, not t()/msg() literals: the i18n check scans for those calls only,
  * and final wording belongs to the render layer (docs/I18N.md).
  *
- * `classifyInput`'s deterministic path is a stopgap regex detector; the real
- * precedence table lands with `osintInputKind.js` (plan Phase 2) and this
- * module should defer to it once it exists.
+ * `classifyInput`'s deterministic floor is `osintInputKind.js` (the plan's
+ * precedence table); this module owns the model-refinement contract on top
+ * of it and re-exports the detector for existing callers.
  *
  * @module osintAi
  */
 
 import { createLocalModelClient } from './localModelClient.js';
+import { detectInputKind } from '../osintInputKind.js';
 import {
   summarizeOsintResult,
   suggestNextLeads,
   correlateEntities as buildCorrelatePrompt,
   classifyInput as buildClassifyPrompt,
 } from './prompts.js';
+
+export { detectInputKind };
 
 /**
  * @typedef {Object} AiTaskResult
@@ -161,46 +164,6 @@ function deterministicLeads(kind, result) {
   ];
 }
 
-// ── Stopgap input detection (replaced by osintInputKind.js in Phase 2) ─────
-
-const NANP_PATTERN = /^(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/;
-const INTERNATIONAL_PATTERN = /^\+\d{7,15}$/;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const IPV4_PATTERN = /^(\d{1,3}\.){3}\d{1,3}$/;
-const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
-const URL_PATTERN = /^https?:\/\/\S+$/i;
-const USERNAME_PATTERN = /^@[A-Za-z0-9._]{2,32}$/;
-
-/**
- * @param {string} value
- * @returns {boolean}
- */
-function isOctetRange(value) {
-  const octets = value.split('.');
-  return octets.every((octet) => Number(octet) <= 255);
-}
-
-/**
- * Deterministic input-kind detection, in the plan's precedence order
- * (phone → email → domain/IP → URL → bare handle). Conservative on bare
- * handles: only `@name` counts until the real detector lands.
- * @param {unknown} input
- * @returns {'phone' | 'email' | 'ip' | 'domain' | 'url' | 'username' | 'text'}
- */
-export function detectInputKind(input) {
-  const value = String(input ?? '').trim();
-  if (!value) return 'text';
-  if (NANP_PATTERN.test(value) || INTERNATIONAL_PATTERN.test(value)) {
-    return 'phone';
-  }
-  if (EMAIL_PATTERN.test(value)) return 'email';
-  if (IPV4_PATTERN.test(value) && isOctetRange(value)) return 'ip';
-  if (DOMAIN_PATTERN.test(value)) return 'domain';
-  if (URL_PATTERN.test(value)) return 'url';
-  if (USERNAME_PATTERN.test(value)) return 'username';
-  return 'text';
-}
-
 const LABEL_ALIASES = {
   'phone number': 'phone',
   'email address': 'email',
@@ -211,6 +174,9 @@ const LABEL_ALIASES = {
   handle: 'username',
   website: 'url',
   url: 'url',
+  image: 'media',
+  photo: 'media',
+  media: 'media',
 };
 
 /**
@@ -226,7 +192,16 @@ function parseKindLabel(text) {
     .trim();
   const first = cleaned.split(/\s+/)[0] ?? '';
   const candidate = LABEL_ALIASES[cleaned] ?? LABEL_ALIASES[first] ?? first;
-  const known = ['phone', 'email', 'domain', 'ip', 'url', 'username', 'text'];
+  const known = [
+    'phone',
+    'email',
+    'domain',
+    'ip',
+    'url',
+    'username',
+    'media',
+    'text',
+  ];
   return known.includes(candidate) ? candidate : null;
 }
 
@@ -355,8 +330,9 @@ export function createOsintAi({ client = createLocalModelClient() } = {}) {
   }
 
   /**
-   * Classify an investigator input. The model refines; deterministic regex
-   * detection is the floor, so a kind is always returned.
+   * Classify an investigator input. The model refines; deterministic
+   * detection (`osintInputKind.js`) is the floor, so a kind is always
+   * returned.
    * @param {unknown} input
    * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options]
    * @returns {Promise<AiTaskResult & { kind: string }>}
