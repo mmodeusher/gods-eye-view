@@ -329,6 +329,9 @@ export class CaseManagementPanel {
       item.style.cursor = 'pointer';
       item.style.padding = '4px 8px';
       item.style.borderRadius = '4px';
+      item.style.display = 'flex';
+      item.style.justifyContent = 'space-between';
+      item.style.alignItems = 'center';
       if (c.id === activeCaseId) {
         item.style.backgroundColor = '#397080';
       }
@@ -337,8 +340,47 @@ export class CaseManagementPanel {
         this.onCaseSelected(c);
         // Dispatch event to show case details panel
         window.dispatchEvent(new CustomEvent('case:selected', { detail: c }));
+        
+        // Also populate phone number input field when case is selected
+        this._populatePhoneNumber(c);
       });
+      
+      // Add delete button for active case
+      if (c.id === activeCaseId) {
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'delete-case-btn';
+        deleteBtn.textContent = 'Delete';
+        deleteBtn.style.padding = '2px 6px';
+        deleteBtn.style.backgroundColor = '#ff4d4d';
+        deleteBtn.style.color = '#fff';
+        deleteBtn.style.border = 'none';
+        deleteBtn.style.borderRadius = '3px';
+        deleteBtn.style.cursor = 'pointer';
+        deleteBtn.style.fontSize = '10px';
+        deleteBtn.style.marginLeft = '8px';
+        
+        deleteBtn.addEventListener('click', (e) => {
+          e.stopPropagation(); // Prevent triggering case selection
+          if (confirm(`Are you sure you want to delete case "${c.name}"?`)) {
+            this.caseManager.deleteCase(c.id);
+          }
+        });
+        
+        item.appendChild(deleteBtn);
+      }
+      
       this._listContainer.appendChild(item);
+    }
+  }
+  
+  /**
+   * Populate phone number input field when a case is selected.
+   * Currently clears the input; future work can extract phone numbers from annotations.
+   * @param {Object} caseData - The selected case data
+   */
+  _populatePhoneNumber(caseData) {
+    if (this._phoneInput && caseData) {
+      this._phoneInput.value = '';
     }
   }
 
