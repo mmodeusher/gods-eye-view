@@ -23,15 +23,19 @@ try {
     `${process.env.QA_BASE_URL || 'http://localhost:4173'}/?welcome=0`,
     { waitUntil: 'domcontentloaded' },
   );
-  await page.waitForFunction(
-    () => window.__godsEyeView?.dataManager?._layerPanel,
-    { timeout: 60000 },
-  );
+  await page.waitForFunction(() => window.__godsEyeView?.dataManager, {
+    timeout: 60000,
+  });
   const results = await page.evaluate(async () => {
     const manager = window.__godsEyeView.dataManager;
-    const container = manager._toggleContainer;
+    const entry = document.querySelector(
+      'script[type="module"][src*="/src/main.js"]',
+    );
+    const { application } = await import(entry.src);
+    const { presentation } = application.getComponents().data;
+    const container = presentation.panel._toggleContainer;
     const id = 'qa-panel-lifecycle';
-    let listener = null;
+    let handle = null;
     let enabled = 0;
     window.__gevQaRegisterLayer(manager, {
       id,
@@ -39,7 +43,9 @@ try {
       icon: '◌',
       source: 'Local fixture',
       updateInterval: -1,
-      init() {},
+      init(_viewer, { panel }) {
+        handle = panel;
+      },
       enable() {
         enabled++;
       },
@@ -48,13 +54,14 @@ try {
       destroy() {},
       getStats: () => ({ count: 1250, lastUpdate: Date.now(), stale: true }),
       getRowControls: () => ({ chips: [] }),
-      setRowControlsListener: (callback) => {
-        listener = callback;
-      },
     });
     const result = [];
+    // Rows repaint while Data Layers is displayed; it starts collapsed.
+    const dataPanel = document.getElementById('data-panel');
+    if (dataPanel?.classList.contains('collapsed'))
+      dataPanel.querySelector('[data-collapse-target="data-panel"]')?.click();
     try {
-      manager.buildTogglePanel(container);
+      presentation.mount(container);
       const row = () => container.querySelector(`[data-layer-id="${id}"]`);
       const first = row().querySelector('.data-toggle-btn');
       result.push([
@@ -62,11 +69,7 @@ try {
         row().querySelector('.data-name').textContent ===
           '<b>Literal layer</b>' && !row().querySelector('b'),
       ]);
-      result.push([
-        'row subscription is installed',
-        typeof listener === 'function',
-      ]);
-      manager.buildTogglePanel(container);
+      presentation.mount(container);
       first.click();
       await Promise.resolve();
       result.push([
@@ -74,6 +77,12 @@ try {
         enabled === 0 && !manager.isEnabled(id),
       ]);
       await manager.setEnabled(id, true);
+      // The row paints on the next frame.
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      result.push([
+        'init hands the layer its panel handle',
+        typeof handle?.invalidate === 'function',
+      ]);
       result.push([
         'count is presented from the supplied snapshot',
         row().querySelector('.data-count').textContent === '1.3K',
@@ -83,40 +92,58 @@ try {
         row().querySelector('.data-toggle-btn').dataset.feedState === 'stale',
       ]);
       const ui = window.__godsEyeView.styleManager;
-      ui._clearSelectedLayersBtn.click();
+      const clearButton = document.getElementById('clear-selected-layers');
+      clearButton.click();
+      // The bar renders the busy state on Vue's next flush.
+      await Promise.resolve();
       result.push([
         'native clear activation presents busy state',
-        ui._clearSelectedLayersBtn.getAttribute('aria-busy') === 'true' &&
+        clearButton.getAttribute('aria-busy') === 'true' &&
           !!ui._contextControls._clearSelectedLayersPromise,
       ]);
       await ui._contextControls._clearSelectedLayersPromise;
+      await Promise.resolve();
       result.push([
         'clear settles through the existing layer transaction',
         !manager.isEnabled(id) &&
-          ui._clearSelectedLayersBtn.getAttribute('aria-busy') === 'false',
+          clearButton.getAttribute('aria-busy') === 'false',
       ]);
       await manager.setEnabled(id, true);
       const final = row().querySelector('.data-toggle-btn');
-      manager._layerPanel.destroy();
+      presentation._panel.destroy();
       final.click();
       await Promise.resolve();
+      let invalidatedAfterDestroy = true;
+      try {
+        handle.invalidate();
+      } catch {
+        invalidatedAfterDestroy = false;
+      }
       result.push([
-        'destroyed panel releases row subscriptions',
-        listener === null,
+        'a destroyed panel ignores invalidation',
+        invalidatedAfterDestroy && !row(),
       ]);
       result.push([
         'destroyed controls cannot change the layer',
         manager.isEnabled(id),
       ]);
     } finally {
-      manager._layerPanel?.destroy();
-      manager._layerPanel = null;
+      presentation._panel?.destroy();
+      presentation._panel = null;
       await window.__gevQaUnregisterLayer(manager, id);
-      manager.buildTogglePanel(container);
+      presentation.mount(container);
     }
     result.push([
       'ordinary layer rows return after reassembly',
       container.querySelectorAll('.data-toggle-row').length > 10,
+    ]);
+    result.push([
+      'Directions returns to the Utilities list after reassembly',
+      Boolean(
+        document.querySelector(
+          '#utilities-toggles [data-layer-id="directions"]',
+        ) && !container.querySelector('[data-layer-id="directions"]'),
+      ),
     ]);
     return result;
   });

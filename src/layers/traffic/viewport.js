@@ -1,4 +1,7 @@
-import * as Cesium from 'cesium';
+import { createReticleFootprint } from './footprint.js';
+import { canvasOf, findCamera, findQuery } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
+import { approxDistanceKm } from '../../data/approxDistance.js';
 import {
   deriveFetchCenter,
   clampBoundsAroundCenter,
@@ -12,7 +15,25 @@ import {
   FETCH_DEBOUNCE,
 } from './policy.js';
 
-export function createViewport({ state: layerState, services, parts, source }) {
+export function createViewport({ state: layerState, parts }) {
+  const reticleFootprint = createReticleFootprint();
+
+  /**
+   * The renderer's camera and query ports for the layer's scene: the bound
+   * renderer's, or those the Cesium adapter builds over a viewer with no
+   * renderer bound.
+   */
+  const cameraPort = () => findCamera(layerState._viewer);
+  const queryPort = () => findQuery(layerState._viewer);
+
+  /** The canvas size in CSS pixels, as the layer has always read it. */
+  function canvasSize() {
+    const canvas = canvasOf(layerState._viewer);
+    return {
+      width: canvas.clientWidth || canvas.width,
+      height: canvas.clientHeight || canvas.height,
+    };
+  }
   // ─── Camera Monitoring ─────────────────────────────────────
 
   /**
@@ -21,8 +42,8 @@ export function createViewport({ state: layerState, services, parts, source }) {
    */
 
   function getCameraAltitude() {
-    const carto = layerState._viewer.camera.positionCartographic;
-    return carto ? carto.height : Infinity;
+    const height = cameraPort()?.pose().height;
+    return Number.isFinite(height) ? height : Infinity;
   }
 
   /**
@@ -32,14 +53,7 @@ export function createViewport({ state: layerState, services, parts, source }) {
    */
 
   function getViewBounds() {
-    const rect = layerState._viewer.camera.computeViewRectangle();
-    if (!rect) return null;
-    return {
-      south: Cesium.Math.toDegrees(rect.south),
-      west: Cesium.Math.toDegrees(rect.west),
-      north: Cesium.Math.toDegrees(rect.north),
-      east: Cesium.Math.toDegrees(rect.east),
-    };
+    return cameraPort()?.viewRectangle() ?? null;
   }
 
   /**
@@ -57,33 +71,18 @@ export function createViewport({ state: layerState, services, parts, source }) {
    */
 
   function getFetchCenter() {
-    const carto = layerState._viewer.camera.positionCartographic;
-    if (!carto) return null;
-    const nadirLat = Cesium.Math.toDegrees(carto.latitude);
-    const nadirLon = Cesium.Math.toDegrees(carto.longitude);
-
-    let hitLat;
-    let hitLon;
-    const canvas = layerState._viewer.scene.canvas;
-    const width = canvas.clientWidth || canvas.width;
-    const height = canvas.clientHeight || canvas.height;
-    if (width > 0 && height > 0) {
-      const hit = layerState._viewer.camera.pickEllipsoid(
-        new Cesium.Cartesian2(width / 2, height / 2),
-        Cesium.Ellipsoid.WGS84,
-      );
-      if (hit) {
-        const hitCarto = Cesium.Cartographic.fromCartesian(hit);
-        hitLat = Cesium.Math.toDegrees(hitCarto.latitude);
-        hitLon = Cesium.Math.toDegrees(hitCarto.longitude);
-      }
-    }
+    const pose = cameraPort()?.pose();
+    if (!pose || !Number.isFinite(pose.lat) || !Number.isFinite(pose.lon))
+      return null;
+    const nadirLat = pose.lat;
+    const nadirLon = pose.lon;
+    const hit = groundAtViewCentre(layerState._viewer);
 
     return deriveFetchCenter({
       nadirLat,
       nadirLon,
-      hitLat,
-      hitLon,
+      hitLat: hit?.lat,
+      hitLon: hit?.lon,
       maxPullKm: MAX_LOOKAT_PULL_KM,
     });
   }
@@ -99,25 +98,6 @@ export function createViewport({ state: layerState, services, parts, source }) {
       lat: (bounds.south + bounds.north) / 2,
       lon: (bounds.west + bounds.east) / 2,
     };
-  }
-
-  /**
-   * Approximate great-circle distance between two points in kilometres.
-   *
-   * Uses an equirectangular projection (cosine correction on longitude)
-   * with the 111 km/degree approximation. Sufficient for the small
-   * viewport-center shifts being compared.
-   *
-   * @param {{lat:number, lon:number}} a - First point.
-   * @param {{lat:number, lon:number}} b - Second point.
-   * @returns {number} Distance in kilometres.
-   */
-
-  function distanceKm(a, b) {
-    const dLat = (a.lat - b.lat) * 111;
-    const avgLat = ((a.lat + b.lat) / 2) * (Math.PI / 180);
-    const dLon = (a.lon - b.lon) * 111 * Math.cos(avgLat);
-    return Math.sqrt(dLat * dLat + dLon * dLon);
   }
 
   /**
@@ -164,32 +144,23 @@ export function createViewport({ state: layerState, services, parts, source }) {
    */
 
   function clampBounds(bounds) {
-    return clampBoundsAroundCenter(bounds, getBoundsCenter(bounds));
+    return bounds.coverage
+      ? bounds
+      : clampBoundsAroundCenter(bounds, getBoundsCenter(bounds));
   }
 
-  /**
-   * Camera-change handler — the main entry point for viewport-driven road loading.
-   *
-   * Gating logic:
-   *  1. If the camera is above ACTIVATION_ALTITUDE, clear all dots and bail.
-   *  2. Clamp the view bounds and compute the viewport center.
-   *  3. Skip the fetch if the new viewport significantly overlaps the last-fetched
-   *     bounds AND the center has shifted less than MIN_CENTER_SHIFT_KM. This
-   *     prevents redundant fetches during small pans.
-   *  4. Otherwise, debounce and schedule `loadRoadsForBounds`.
-   */
+  function detailCeiling() {
+    const custom = layerState._detailHooks?.activationAltitude;
+    return Number.isFinite(custom) && custom > 0 ? custom : ACTIVATION_ALTITUDE;
+  }
 
-  function onCameraChanged() {
+  /** Debounce camera events and sample the actual settled view, including final flight steps. */
+  function onCameraChanged(options) {
     if (!layerState._enabled) return;
-
-    const alt = getCameraAltitude();
-
-    // Above activation altitude — remove all traffic and stop.
-    // Also null the last-fetch gate: otherwise zooming back down to the SAME
-    // viewport hits the overlap/center-shift skip in step 3 and the dots
-    // (cleared here) never reload (H5). Clearing the gate forces a fresh fetch.
-    if (alt > ACTIVATION_ALTITUDE) {
-      clearTimeout(layerState._fetchTimeout);
+    clearTimeout(layerState._fetchTimeout);
+    const altNow = getCameraAltitude();
+    const ceiling = detailCeiling();
+    if (altNow > ceiling) {
       clearTimeout(layerState._retryTimer);
       layerState._retryTimer = null;
       parts.ingestion.cancelActiveFetch();
@@ -197,52 +168,77 @@ export function createViewport({ state: layerState, services, parts, source }) {
       layerState._fetching = false;
       layerState._flowPending = 0;
       layerState._roadError = null;
+      // A host wrapper may hold rendered street detail above the fetch ceiling
+      // while cross-fading or awaiting coarse city tiles on cold ascent.
+      if (layerState._detailHooks?.shouldHoldDetail?.(altNow) === true) {
+        return;
+      }
+      // Nothing is drawn up here, cached or not.
+      layerState._flowStale = false;
+      layerState._flowOldestTileAt = null;
       parts.animation.clearDots();
       layerState._lastBounds = null;
       layerState._lastViewCenter = null;
       return;
     }
-
-    const bounds = getViewBounds();
-    if (!bounds) return;
-    // C4 fix: center the fetch box on the camera's look-at ground point (with
-    // nadir fallback + 12 km horizon-gaze pull-back), NOT the view rectangle's
-    // midpoint — at oblique pitch that midpoint drifts toward the horizon.
-    const fetchCenter = getFetchCenter();
-    const clamped = fetchCenter
-      ? clampBoundsAroundCenter(bounds, fetchCenter)
-      : clampBounds(bounds);
-    const center = getBoundsCenter(clamped);
-
-    // Skip re-fetch when viewport overlap is high and center shift is negligible
-    if (
-      layerState._lastBounds &&
-      layerState._lastViewCenter &&
-      boundsOverlap(clamped, layerState._lastBounds, OVERLAP_THRESHOLD) &&
-      distanceKm(center, layerState._lastViewCenter) < MIN_CENTER_SHIFT_KM
-    ) {
-      return;
-    }
-
-    // Debounce: wait for camera to settle before triggering a fetch. In debug
-    // captures the final changed event that arms this exact timeout is its
-    // causal anchor; Cesium's later moveEnd notification is diagnostic only.
     const interactionAnchor = TRAFFIC_TIMING_ENABLED
       ? parts.timing.markTrafficTimingCameraChange()
       : null;
-    clearTimeout(layerState._fetchTimeout);
     layerState._fetchTimeout = setTimeout(
-      () => layerState._loadRoadsForBounds(clamped, alt, interactionAnchor),
-      FETCH_DEBOUNCE,
+      () => {
+        if (!layerState._enabled) return;
+        const alt = getCameraAltitude();
+        if (alt > detailCeiling()) return onCameraChanged();
+        const footprint = reticleFootprint(
+          { camera: cameraPort(), query: queryPort(), ...canvasSize() },
+          alt,
+        );
+        const bounds = footprint || getViewBounds();
+        if (!bounds) return;
+        const center = footprint ? null : getFetchCenter();
+        const clamped =
+          footprint ||
+          (center
+            ? clampBoundsAroundCenter(bounds, center)
+            : clampBounds(bounds));
+        const previous = layerState._lastBounds;
+        const shown = getBoundsCenter(clamped);
+        const sameCoverage = clamped.coverage
+          ? previous?.coverage?.key === clamped.coverage.key &&
+            previous.coverage.viewKey === clamped.coverage.viewKey
+          : previous &&
+            layerState._lastViewCenter &&
+            boundsOverlap(clamped, previous, OVERLAP_THRESHOLD) &&
+            approxDistanceKm(
+              shown.lat,
+              shown.lon,
+              layerState._lastViewCenter.lat,
+              layerState._lastViewCenter.lon,
+            ) < MIN_CENTER_SHIFT_KM;
+        if (
+          sameCoverage &&
+          !layerState._roadPartial &&
+          !layerState._detailError &&
+          !layerState._roadError
+        ) {
+          if (
+            Math.abs(alt - layerState._lastRenderAltitude) > 100 &&
+            layerState._roads.length
+          )
+            parts.rendering.renderRoadsForAltitude(
+              layerState._roads,
+              alt,
+              'Cached zoom',
+            );
+          return;
+        }
+        return layerState._loadRoadsForBounds(clamped, alt, interactionAnchor);
+      },
+      options?.immediate === true ? 0 : FETCH_DEBOUNCE,
     );
   }
   return {
-    getCameraAltitude,
-    getViewBounds,
-    getFetchCenter,
     getBoundsCenter,
-    distanceKm,
-    boundsOverlap,
     clampBounds,
     onCameraChanged,
   };
