@@ -5,6 +5,7 @@ import {
   OSINTService,
   createDefaultOSINTService,
 } from './osintService.js';
+import { DEFAULT_MODEL } from './osint/ai/localModelClient.js';
 
 /** A Map-backed localStorage for one test. */
 function fakeStorage(t, seed = {}) {
@@ -232,4 +233,58 @@ test('AI tasks use the model when it answers and fall back deterministically whe
   });
   assert.equal(chat.ok, false);
   assert.equal(chat.error.code, 'network');
+});
+
+// ── Project policy filter: decensored "-heretic" variants ────────────────────
+// User decision (2026-12-23): a heretic model name in the config is never
+// selected — the default takes its place and the reason is recorded.
+
+test('a persisted heretic model is never selected and falls back to the default', (t) => {
+  const data = fakeStorage(t, {
+    gev_osint_ai: JSON.stringify({ model: 'qwen4-heretic:latest' }),
+  });
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  assert.equal(service.getAiConfig().model, DEFAULT_MODEL);
+  // Storage is normalized too, so the excluded name does not linger.
+  assert.equal(JSON.parse(data.get('gev_osint_ai')).model, DEFAULT_MODEL);
+});
+
+test('configureAi refuses a heretic model name and keeps the default', (t) => {
+  const data = fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const configured = service.configureAi({ model: 'qwen3-heretic:8b' });
+  assert.equal(configured.model, DEFAULT_MODEL);
+  assert.equal(JSON.parse(data.get('gev_osint_ai')).model, DEFAULT_MODEL);
+});
+
+test('AI tasks use the default model when the config names a heretic variant', async (t) => {
+  fakeStorage(t, {
+    gev_osint_ai: JSON.stringify({ model: 'qwen4-heretic:latest' }),
+  });
+  silenceConsole(t);
+  const chatCalls = [];
+  const service = new OSINTService({
+    resolver: stubResolver({ success: true, type: 'phone' }),
+    fetchImpl: async (url, init) => {
+      if (url.endsWith('/chat/completions')) {
+        chatCalls.push(JSON.parse(init.body));
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [{ message: { content: 'A valid Austin number.' } }],
+          }),
+        };
+      }
+      throw new Error('no models here');
+    },
+  });
+  const summary = await service.summarizeHits({
+    kind: 'phone',
+    result: PHONE_RESULT,
+  });
+  assert.equal(summary.ai, true);
+  assert.equal(chatCalls.length, 1);
+  assert.equal(chatCalls[0].model, DEFAULT_MODEL);
 });

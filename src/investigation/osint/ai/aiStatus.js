@@ -7,6 +7,10 @@
  * "no local model" state instead of an error storm. Outcomes are cached
  * briefly; callers never hammer localhost.
  *
+ * Model lists reported by `probe()` honor the project policy filter (see
+ * `localModelClient.js`, HERETIC_MODEL_PATTERN): decensored "-heretic"
+ * variants never appear here, regardless of what the runtime offers.
+ *
  * Statuses:
  * - `present` — the endpoint answered with a model list (possibly empty).
  * - `absent`  — nothing answered: connection refused or timeout. The common
@@ -22,6 +26,7 @@
 
 import {
   createLocalModelClient,
+  isExcludedModelName,
   DEFAULT_BASE_URL,
   DEFAULT_MODEL,
 } from './localModelClient.js';
@@ -45,7 +50,16 @@ export const PROBE_CACHE_MS = 30_000;
  */
 export function classifyProbe(listed) {
   if (listed?.ok) {
-    return { status: 'present', models: listed.models ?? [] };
+    return {
+      status: 'present',
+      // Defense in depth: the transport already filters the project policy
+      // exclusion (localModelClient.js, user decision 2026-12-23), but the
+      // pure state machine re-filters so a raw or stubbed list can never
+      // leak an excluded name into the probe's output.
+      models: (listed.models ?? []).filter(
+        (name) => !isExcludedModelName(name),
+      ),
+    };
   }
   const code = listed?.error?.code;
   if (code === 'network' || code === 'timeout' || code === 'aborted') {
