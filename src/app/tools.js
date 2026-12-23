@@ -74,6 +74,8 @@ import {
 import { CaseManager } from '../investigation/caseManager.js';
 import { AnnotationPersistence } from '../investigation/annotationPersistence.js';
 import { createDefaultOSINTService } from '../investigation/osintService.js';
+import { InvestigationWorkbench } from '../ui/investigationWorkbench.js';
+import { useInvestigationStore } from '../ui/stores/investigation.js';
 import { entityRecord, readEntityRecord } from '../data/entityRecords.js';
 import { overlayHost } from './layers/overlayHost.js';
 
@@ -586,6 +588,17 @@ export function createApplicationTools({
     caseManagementPresentation.mount(leftStack);
   }
 
+  // AI investigation workbench: the owner publishes its state to the
+  // investigation store and answers the view's actions; the registered view
+  // teleports the panel into the left stack (mounted before this runs).
+  const investigationStore = useInvestigationStore(applicationPinia());
+  const investigationWorkbench = new InvestigationWorkbench({
+    osintService,
+    publish: (view) => investigationStore.publish(view),
+  });
+  investigationStore.connect(investigationWorkbench);
+  defer(() => investigationStore.connect(null));
+
   // Create AnnotationMetadataPanel with proper options object
   const annotationMetadataPanel = new AnnotationMetadataPanel({
     annotationEngine: annotations,
@@ -620,6 +633,7 @@ export function createApplicationTools({
       annotationPersistence,
       annotationMetadataPanel,
       osintService,
+      investigationWorkbench,
       entityRecords: { read: readEntityRecord, write: entityRecord },
       ...(smartLayersController
         ? { smartLayers: { getState: () => smartLayersController.getState() } }

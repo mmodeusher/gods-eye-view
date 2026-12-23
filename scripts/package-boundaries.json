@@ -582,7 +582,9 @@
       "src/time/ageUnit.js",
       "src/ui/useAgeTick.js",
       "src/ui/ageTick.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/stores/investigation.js",
+      "src/ui/views/InvestigationWorkbenchView.vue"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -7142,7 +7144,10 @@
       "src/investigation/types.js",
       "src/ui/annotationMetadataPanel.js",
       "src/ui/caseManagementPanel.js",
-      "src/ui/caseManagementPresentation.js"
+      "src/ui/caseManagementPresentation.js",
+      "src/ui/investigationWorkbench.js",
+      "src/ui/stores/investigation.js",
+      "src/ui/kit/UiChip.vue"
     ],
     "external": [
       "@jtarrio/signals",

@@ -5361,5 +5361,21 @@
   "Carrier:": "通信事業者：",
   "Lookup Time:": "検索時刻：",
   "No phone lookup data yet — enter a number and click Lookup": "電話番号検索データはまだありません — 番号を入力して「検索」をクリックしてください",
-  "Error retrieving phone lookup data.": "電話番号検索データの取得に失敗しました。"
+  "Error retrieving phone lookup data.": "電話番号検索データの取得に失敗しました。",
+  "No local model is running — start Ollama, or point the AI layer at another OpenAI-compatible endpoint, and try again.": "ローカルモデルが起動していません — Ollamaを起動するか、AIレイヤーをOpenAI互換の別のエンドポイントに向けて再実行してください。",
+  "Local model ready": "ローカルモデルの準備完了",
+  "No local model found": "ローカルモデルが見つかりません",
+  "Local model status unknown": "ローカルモデルの状態は不明",
+  "AI WORKBENCH": "AIワークベンチ",
+  "Phone number, email, domain or handle": "電話番号、メールアドレス、ドメイン、またはユーザー名",
+  "Investigate": "調査",
+  "Run an investigation to see results here": "調査を実行すると、ここに結果が表示されます",
+  "Only phone lookups run offline today.": "現在オフラインで動作するのは電話番号の検索のみです。",
+  "Ask the local model about your investigation": "ローカルモデルに調査について質問する",
+  "Ask the local model…": "ローカルモデルに質問…",
+  "Ask": "質問",
+  "Case AI": "ケースAI",
+  "Summarize hits": "ヒットを要約",
+  "Suggest leads": "手がかりを提案",
+  "No OSINT hits for this case yet.": "このケースのOSINTヒットはまだありません。"
 }

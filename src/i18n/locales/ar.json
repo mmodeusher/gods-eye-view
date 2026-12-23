@@ -6286,5 +6286,21 @@
   "Carrier:": "مشغل الشبكة:",
   "Lookup Time:": "وقت البحث:",
   "No phone lookup data yet — enter a number and click Lookup": "لا توجد بيانات بحث عن الهاتف بعد — أدخل رقمًا وانقر على بحث",
-  "Error retrieving phone lookup data.": "خطأ في جلب بيانات البحث عن الهاتف."
+  "Error retrieving phone lookup data.": "خطأ في جلب بيانات البحث عن الهاتف.",
+  "No local model is running — start Ollama, or point the AI layer at another OpenAI-compatible endpoint, and try again.": "لا يعمل نموذج محلي — شغّل Ollama أو وجّه طبقة الذكاء الاصطناعي إلى نقطة نهاية أخرى متوافقة مع OpenAI وحاول مجددًا.",
+  "Local model ready": "النموذج المحلي جاهز",
+  "No local model found": "لم يتم العثور على نموذج محلي",
+  "Local model status unknown": "حالة النموذج المحلي غير معروفة",
+  "AI WORKBENCH": "مساحة عمل الذكاء الاصطناعي",
+  "Phone number, email, domain or handle": "رقم الهاتف أو البريد الإلكتروني أو النطاق أو المعرف",
+  "Investigate": "تحقّق",
+  "Run an investigation to see results here": "شغّل تحقّقًا لترى النتائج هنا",
+  "Only phone lookups run offline today.": "حاليًا تعمل استعلامات الهواتف فقط دون اتصال.",
+  "Ask the local model about your investigation": "اسأل النموذج المحلي عن تحقّقك",
+  "Ask the local model…": "اسأل النموذج المحلي…",
+  "Ask": "اسأل",
+  "Case AI": "ذكاء اصطناعي القضية",
+  "Summarize hits": "لخّص النتائج",
+  "Suggest leads": "اقترح خيوطًا",
+  "No OSINT hits for this case yet.": "لا توجد نتائج OSINT لهذه القضية بعد."
 }

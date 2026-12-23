@@ -9071,6 +9071,55 @@ test('set_panel_open accepts the Authoring name for the scene panel', async () =
   assert.deepEqual(calls.at(-1), ['scene-panel', false, { explicit: true }]);
 });
 
+test('set_panel_open accepts the AI workbench aliases, and investigation stays on CASES', async () => {
+  // The workbench keeps its own voice aliases (ai / ai workbench / workbench);
+  // "investigation" stays on the case-management panel, as its users know it.
+  const calls = [];
+  const runner = createGevActionRunner({
+    viewer: {
+      clock: { onTick: { addEventListener: () => () => {} } },
+      scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
+      camera: {
+        moveEnd: { addEventListener() {} },
+        positionWC: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 1000),
+      },
+    },
+    styleManager: {
+      setPanelCollapsed: (...args) => calls.push(args),
+    },
+    dataManager: {
+      layers: new Map(),
+      isEnabled: () => false,
+      getAll: () => [],
+    },
+  });
+  for (const alias of ['ai', 'AI', 'ai workbench', 'workbench']) {
+    const result = await runner('set_panel_open', {
+      panelId: alias,
+      open: true,
+    });
+    assert.equal(result.ok, true, alias);
+    assert.equal(result.panelId, 'investigation-workbench-panel', alias);
+  }
+  assert.deepEqual(calls.at(-1), [
+    'investigation-workbench-panel',
+    false,
+    { explicit: true },
+  ]);
+
+  const cases = await runner('set_panel_open', {
+    panelId: 'investigation',
+    open: true,
+  });
+  assert.equal(cases.ok, true);
+  assert.equal(cases.panelId, 'case-management-panel');
+  assert.deepEqual(calls.at(-1), [
+    'case-management-panel',
+    false,
+    { explicit: true },
+  ]);
+});
+
 /** A runner whose Space Missions layer is on (or starting) as `state` says. */
 function listPanelRig(state = {}) {
   resetContextLists();

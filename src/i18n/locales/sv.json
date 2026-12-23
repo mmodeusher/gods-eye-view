@@ -5546,5 +5546,21 @@
   "Carrier:": "Operatör:",
   "Lookup Time:": "Tid för uppslag:",
   "No phone lookup data yet — enter a number and click Lookup": "Inga telefonuppslagsdata än — ange ett nummer och klicka på Slå upp",
-  "Error retrieving phone lookup data.": "Fel när telefonuppslagsdata hämtas."
+  "Error retrieving phone lookup data.": "Fel när telefonuppslagsdata hämtas.",
+  "No local model is running — start Ollama, or point the AI layer at another OpenAI-compatible endpoint, and try again.": "Ingen lokal modell kör — starta Ollama, eller peka AI-skiktet på en annan OpenAI-kompatibel endpoint och försök igen.",
+  "Local model ready": "Lokal modell redo",
+  "No local model found": "Ingen lokal modell hittades",
+  "Local model status unknown": "Status på lokal modell okänt",
+  "AI WORKBENCH": "AI-arbetsbänk",
+  "Phone number, email, domain or handle": "Telefonnummer, e-post, domän eller alias",
+  "Investigate": "Undersök",
+  "Run an investigation to see results here": "Kör en undersökning för att se resultat här",
+  "Only phone lookups run offline today.": "Endast telefonuppslag fungerar offline idag.",
+  "Ask the local model about your investigation": "Fråga den lokala modellen om din undersökning",
+  "Ask the local model…": "Fråga den lokala modellen…",
+  "Ask": "Fråga",
+  "Case AI": "Ärendets AI",
+  "Summarize hits": "Sammanfatta träffar",
+  "Suggest leads": "Föreslå spår",
+  "No OSINT hits for this case yet.": "Inga OSINT-träffar för detta ärende än."
 }
