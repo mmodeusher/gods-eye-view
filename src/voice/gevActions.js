@@ -272,6 +272,10 @@ const PANEL_ALIASES = new Map([
   // OSINT: the case-management panel opens from voice.
   ['cases', 'case-management-panel'],
   ['investigation', 'case-management-panel'],
+  // The AI workbench keeps its own aliases; "investigation" stays on CASES.
+  ['ai', 'investigation-workbench-panel'],
+  ['ai workbench', 'investigation-workbench-panel'],
+  ['workbench', 'investigation-workbench-panel'],
 ]);
 
 /** Resolved panel targets whose content lives in Context. */
@@ -304,6 +308,7 @@ const PANEL_IDS = new Set([
   'scene-panel',
   'pp-toggles',
   'case-management-panel',
+  'investigation-workbench-panel',
   'weather-panel',
   'recent-imagery-panel',
   'provider-settings',

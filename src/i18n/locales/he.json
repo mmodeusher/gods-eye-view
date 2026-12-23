@@ -5731,5 +5731,21 @@
   "Carrier:": "מפעיל:",
   "Lookup Time:": "זמן הבדיקה:",
   "No phone lookup data yet — enter a number and click Lookup": "אין עדיין נתוני בדיקת טלפון — הזן מספר ולחץ על בדיקה",
-  "Error retrieving phone lookup data.": "שגיאה באחזור נתוני בדיקת טלפון."
+  "Error retrieving phone lookup data.": "שגיאה באחזור נתוני בדיקת טלפון.",
+  "No local model is running — start Ollama, or point the AI layer at another OpenAI-compatible endpoint, and try again.": "אין מודל מקומי פועל — הפעל את Ollama או כוון את שכבת ה־AI לנקודת קצה אחרת תואמת־OpenAI ונסה שוב.",
+  "Local model ready": "המודל המקומי מוכן",
+  "No local model found": "לא נמצא מודל מקומי",
+  "Local model status unknown": "סטטוס המודל המקומי לא ידוע",
+  "AI WORKBENCH": "סביבת עבודת AI",
+  "Phone number, email, domain or handle": "טלפון, דוא\"ל, דומיין או שם משתמש",
+  "Investigate": "חקור",
+  "Run an investigation to see results here": "הרץ חקירה כדי לראות תוצאות כאן",
+  "Only phone lookups run offline today.": "רק חיפושי טלפון פועלים לא־מקוון כרגע.",
+  "Ask the local model about your investigation": "שאל את המודל המקומי על החקירה שלך",
+  "Ask the local model…": "שאל את המודל המקומי…",
+  "Ask": "שאל",
+  "Case AI": "AI תיק",
+  "Summarize hits": "סכם ממצאים",
+  "Suggest leads": "הצע כיוונים",
+  "No OSINT hits for this case yet.": "אין עדיין ממצאי OSINT לתיק זה."
 }

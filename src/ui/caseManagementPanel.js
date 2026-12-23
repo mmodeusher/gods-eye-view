@@ -1,6 +1,7 @@
-import { h, render } from 'vue';
+import { Fragment, h, render } from 'vue';
 import { t } from '../i18n/index.js';
 import UiButton from './kit/UiButton.vue';
+import UiChip from './kit/UiChip.vue';
 import { UiLifetime } from './uiLifetime.js';
 
 /**
@@ -20,6 +21,9 @@ export class CaseManagementPanel {
     this.osintService = osintService || null;
     this._listContainer = null;
     this._lifetime = new UiLifetime();
+    // The most recent phone lookup result, for the AI section's summarize
+    // and lead suggestions; case annotations back it up when none ran.
+    this._lastPhoneResult = null;
 
     this._createElements();
   }
@@ -72,6 +76,9 @@ export class CaseManagementPanel {
     // Phone OSINT input section
     const phoneSection = this._createPhoneInputSection();
 
+    // AI section: summarize the case's OSINT hits and suggest leads.
+    const aiSection = this._createAiSection();
+
     const listContainer = document.createElement('div');
     listContainer.className = 'case-list-container';
     listContainer.style.padding = '12px';
@@ -108,7 +115,7 @@ export class CaseManagementPanel {
       ),
       actions,
     );
-    content.append(phoneSection, listContainer, actions);
+    content.append(phoneSection, aiSection, listContainer, actions);
     inner.appendChild(header);
     inner.appendChild(content);
     this._panel.appendChild(glow);
@@ -302,6 +309,8 @@ export class CaseManagementPanel {
       );
 
       if (result.success) {
+        // The AI section summarizes this result (or the case's stored hits).
+        this._lastPhoneResult = result;
         let statusMsg = `Found: ${result.parsed?.national || phoneNumber}`;
 
         if (result.geolocation) {
@@ -345,6 +354,210 @@ export class CaseManagementPanel {
       this._lookupBtn.textContent = t('Lookup');
       this._lookupBtn.disabled = false;
     }
+  }
+
+  /**
+   * Create the AI section: a summarize action for the case's OSINT hits and
+   * a lead-suggestions row, both driven by the OSINT service's local-model
+   * task functions (deterministic fallbacks when no model answers).
+   * @returns {HTMLElement}
+   * @private
+   */
+  _createAiSection() {
+    const section = document.createElement('div');
+    section.className = 'case-ai-section';
+    section.style.padding = '12px';
+    section.style.borderBottom = '1px solid #397080';
+
+    const title = document.createElement('span');
+    title.className = 'case-ai-title';
+    title.textContent = t('Case AI');
+    title.style.fontSize = '12px';
+    title.style.fontWeight = '600';
+    title.style.color = '#e3faff';
+    title.style.letterSpacing = '0.5px';
+
+    const row = document.createElement('div');
+    row.className = 'case-ai-actions';
+    row.style.display = 'flex';
+    row.style.gap = '6px';
+    row.style.marginTop = '8px';
+
+    // The kit's action buttons, as one fragment (a second render() into the
+    // same row would replace the first); the shared action-button surface
+    // styles them.
+    const AiActions = {
+      render: () => [
+        h(
+          UiButton,
+          {
+            class: 'case-ai-summarize-btn',
+            variant: 'action',
+            size: 'compact',
+            label: t('Summarize hits'),
+            onClick: () => this._handleSummarize(),
+          },
+          () => t('Summarize hits'),
+        ),
+        h(
+          UiButton,
+          {
+            class: 'case-ai-leads-btn',
+            variant: 'action',
+            size: 'compact',
+            label: t('Suggest leads'),
+            onClick: () => this._handleSuggestLeads(),
+          },
+          () => t('Suggest leads'),
+        ),
+      ],
+    };
+    render(h(AiActions), row);
+
+    const status = document.createElement('div');
+    status.className = 'case-ai-status';
+    status.style.fontSize = '11px';
+    status.style.color = '#8ab4c0';
+    status.style.marginTop = '6px';
+    status.style.minHeight = '16px';
+
+    const leads = document.createElement('div');
+    leads.className = 'case-ai-leads';
+    leads.style.display = 'flex';
+    leads.style.flexWrap = 'wrap';
+    leads.style.gap = '4px';
+    leads.style.marginTop = '6px';
+
+    section.append(title, row, status, leads);
+    this._aiSummarizeBtn = row.querySelector('.case-ai-summarize-btn');
+    this._aiLeadsBtn = row.querySelector('.case-ai-leads-btn');
+    this._aiStatus = status;
+    this._aiLeads = leads;
+    return section;
+  }
+
+  /**
+   * The most recent OSINT hit for the active case: this session's last
+   * lookup, else the case's newest stored phone annotation.
+   * @param {string} caseId
+   * @returns {Promise<object|null>}
+   * @private
+   */
+  async _latestCaseHit(caseId) {
+    if (this._lastPhoneResult) return this._lastPhoneResult;
+    try {
+      const annotations = await this.osintService.getPhoneOSINTForCase(caseId);
+      const latest = annotations?.[annotations.length - 1];
+      const metadata = latest?.metadata;
+      if (!metadata) return null;
+      return {
+        phoneNumber: metadata.phoneNumber,
+        parsed: metadata.parsed,
+        geolocation: metadata.geolocation,
+        carrier: metadata.carrier,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Summarize the active case's OSINT hits with the local model (or the
+   * deterministic fallback when no model answers).
+   * @private
+   */
+  async _handleSummarize() {
+    if (!this.osintService) {
+      this._aiStatus.textContent = t('OSINT service not available.');
+      return;
+    }
+    const caseId = this.caseManager.getActiveCaseId();
+    if (!caseId) {
+      this._aiStatus.textContent = t('Please create or select a case first.');
+      return;
+    }
+    const hit = await this._latestCaseHit(caseId);
+    if (!hit) {
+      this._aiStatus.textContent = t('No OSINT hits for this case yet.');
+      return;
+    }
+    this._setAiBusy(true);
+    this._aiStatus.textContent = t('Working…');
+    try {
+      const summary = await this.osintService.summarizeHits({
+        kind: 'phone',
+        result: hit,
+      });
+      // Model brief or rule summary: data, rendered plainly.
+      this._aiStatus.textContent = summary?.text ?? '';
+    } catch (error) {
+      this._aiStatus.textContent = t('Error: {message}', {
+        message: error.message || 'Lookup failed',
+      });
+    } finally {
+      this._setAiBusy(false);
+    }
+  }
+
+  /**
+   * Suggest next leads for the active case's OSINT hits as a chip row.
+   * @private
+   */
+  async _handleSuggestLeads() {
+    if (!this.osintService) {
+      this._aiStatus.textContent = t('OSINT service not available.');
+      return;
+    }
+    const caseId = this.caseManager.getActiveCaseId();
+    if (!caseId) {
+      this._aiStatus.textContent = t('Please create or select a case first.');
+      return;
+    }
+    const hit = await this._latestCaseHit(caseId);
+    if (!hit) {
+      this._aiStatus.textContent = t('No OSINT hits for this case yet.');
+      return;
+    }
+    this._setAiBusy(true);
+    this._aiStatus.textContent = t('Working…');
+    try {
+      const leads = await this.osintService.suggestLeads({
+        kind: 'phone',
+        result: hit,
+      });
+      this._renderLeads(leads?.data?.leads ?? []);
+      this._aiStatus.textContent = '';
+    } catch (error) {
+      this._aiStatus.textContent = t('Error: {message}', {
+        message: error.message || 'Lookup failed',
+      });
+    } finally {
+      this._setAiBusy(false);
+    }
+  }
+
+  /**
+   * Render suggested leads as kit chips (labels, not controls). One fragment
+   * for the whole row: a render() per chip would replace the last one.
+   * @param {string[]} leads
+   * @private
+   */
+  _renderLeads(leads) {
+    this._aiLeads.innerHTML = '';
+    const chips = (Array.isArray(leads) ? leads : [])
+      .filter((lead) => typeof lead === 'string' && lead.trim())
+      .map((lead) => h(UiChip, null, () => lead.trim()));
+    if (chips.length) render(h(Fragment, null, chips), this._aiLeads);
+  }
+
+  /**
+   * Disable both AI buttons while a task runs.
+   * @param {boolean} busy
+   * @private
+   */
+  _setAiBusy(busy) {
+    if (this._aiSummarizeBtn) this._aiSummarizeBtn.disabled = busy;
+    if (this._aiLeadsBtn) this._aiLeadsBtn.disabled = busy;
   }
 
   mount(container) {

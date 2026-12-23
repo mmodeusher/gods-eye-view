@@ -134,3 +134,19 @@ export function classifyInput({ input } = {}) {
     user: `Input:\n${truncate(String(input ?? ''), 2_000)}`,
   };
 }
+
+/**
+ * The standing instruction for the workbench's conversation strip: the model
+ * stays an offline OSINT assistant and restates only what the investigator
+ * and the local lookups have on the table. Sent to the model, never shown.
+ *
+ * @returns {string}
+ */
+export function workbenchChatSystem() {
+  return (
+    'You are an offline OSINT analyst assistant in an investigation ' +
+    'workbench. Answer concisely, using only what the investigator and the ' +
+    'local lookups have provided; never invent facts. If you do not know, ' +
+    'say so plainly.'
+  );
+}

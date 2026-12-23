@@ -1,0 +1,238 @@
+/**
+ * AI investigation workbench owner.
+ *
+ * Framework-free: it owns the workbench's state (input draft, detected kind,
+ * investigation results, conversation turns and the AI presence chip) and
+ * publishes plain snapshots through its `publish` option; the application
+ * shell connects it to the investigation store and the view renders the
+ * snapshots (docs/UI-OWNERSHIP.md). It imports no Vue or Pinia.
+ *
+ * Every AI affordance degrades, never fails: the OSINT service's task
+ * functions answer with deterministic fallbacks when no local model is
+ * running, and a probe that cannot reach the endpoint reads as `unknown`
+ * rather than an error. Wording lives in the view; the only text stored here
+ * is the chat's "no local model" note, marked with msg() for t() at render.
+ *
+ * @module investigationWorkbench
+ */
+
+import { msg } from '../i18n/marker.js';
+import { detectInputKind } from '../investigation/osint/ai/osintAi.js';
+import { workbenchChatSystem } from '../investigation/osint/ai/prompts.js';
+
+/** How many investigation results the stream keeps, newest first. */
+const RESULT_LIMIT = 10;
+
+/** How many conversation turns the chat strip keeps, oldest first. */
+const CHAT_TURN_LIMIT = 20;
+
+/**
+ * The note the chat answers with when the local model does not answer.
+ * Stored as msg() English; the view words it with t().
+ */
+const CHAT_UNAVAILABLE_NOTE = msg(
+  'No local model is running — start Ollama, or point the AI layer at another OpenAI-compatible endpoint, and try again.',
+);
+
+/** The presence statuses the chip understands (aiStatus.js). */
+const AI_STATUSES = new Set(['present', 'absent', 'unknown']);
+
+export class InvestigationWorkbench {
+  /**
+   * @param {Object} options
+   * @param {object} [options.osintService] - The OSINT service facade whose
+   *   lookup and AI task functions this workbench drives.
+   * @param {(view: object) => void} [options.publish] - Receives each
+   *   published snapshot; the store connects it.
+   */
+  constructor({ osintService = null, publish } = {}) {
+    this._service = osintService;
+    this._publish = typeof publish === 'function' ? publish : () => {};
+    this._investigationEpoch = 0;
+    this._chatEpoch = 0;
+    this._nextId = 1;
+    this._state = {
+      draft: '',
+      kind: null,
+      investigating: false,
+      results: [],
+      turns: [],
+      chatting: false,
+      aiStatus: { status: 'unknown', models: [] },
+    };
+    this._publishNow();
+    // Probe on connect so the chip shows a state at once. The probe is total
+    // (it never throws) and its outcome is cached, so this cannot stall the
+    // page or hammer localhost.
+    this.refreshAiStatus();
+  }
+
+  /**
+   * The presented snapshot: plain data, safe to hand to a store.
+   * @returns {object}
+   */
+  snapshot() {
+    return {
+      draft: this._state.draft,
+      kind: this._state.kind,
+      investigating: this._state.investigating,
+      results: this._state.results,
+      turns: this._state.turns,
+      chatting: this._state.chatting,
+      aiStatus: {
+        status: this._state.aiStatus.status,
+        models: [...this._state.aiStatus.models],
+      },
+    };
+  }
+
+  _publishNow() {
+    this._publish(this.snapshot());
+  }
+
+  /**
+   * The investigator's draft input; the detected kind rides along so the
+   * view can badge it before anything runs.
+   * @param {string} value
+   */
+  setDraft(value) {
+    this._state.draft = String(value ?? '');
+    this._state.kind = this._state.draft.trim()
+      ? detectInputKind(this._state.draft)
+      : null;
+    this._publishNow();
+  }
+
+  /**
+   * Refresh the presence chip from the service's probe. A probe that throws
+   * reads as `unknown`; the chip never errors.
+   * @returns {Promise<object>} The published presence, for tests.
+   */
+  async refreshAiStatus() {
+    if (this._service?.getAiStatus) {
+      try {
+        const presence = await this._service.getAiStatus();
+        if (presence && typeof presence === 'object') {
+          this._state.aiStatus = {
+            status: AI_STATUSES.has(presence.status)
+              ? presence.status
+              : 'unknown',
+            models: Array.isArray(presence.models) ? presence.models : [],
+          };
+        }
+      } catch {
+        this._state.aiStatus = { status: 'unknown', models: [] };
+      }
+    }
+    this._publishNow();
+    return this._state.aiStatus;
+  }
+
+  /**
+   * Run one investigation: classify the input, run the phone lookup when the
+   * kind supports it, and attach a summary and lead suggestions. A newer
+   * request supersedes an older one; the superseded one publishes nothing.
+   * @param {string} [input] - What to investigate; defaults to the draft.
+   * @returns {Promise<object|null>} The result entry, or null when the
+   *   request was superseded or nothing could run.
+   */
+  async investigate(input) {
+    const value = String(input ?? '').trim() || this._state.draft.trim();
+    if (!value || !this._service) return null;
+    const epoch = ++this._investigationEpoch;
+    this._state.investigating = true;
+    this._publishNow();
+    try {
+      const kind = detectInputKind(value);
+      const entry = {
+        id: this._nextId++,
+        input: value,
+        kind,
+        at: new Date().toISOString(),
+        lookup: null,
+        summary: null,
+        leads: [],
+      };
+      if (kind === 'phone') {
+        const lookup = await this._service.lookupPhoneNumber(value);
+        if (epoch !== this._investigationEpoch) return null;
+        entry.lookup = lookup ?? null;
+        const summary = await this._service.summarizeHits({
+          kind: 'phone',
+          result: lookup,
+        });
+        if (epoch !== this._investigationEpoch) return null;
+        entry.summary = summary ?? null;
+        if (lookup?.success) {
+          const leads = await this._service.suggestLeads({
+            kind: 'phone',
+            result: lookup,
+          });
+          if (epoch !== this._investigationEpoch) return null;
+          entry.leads = Array.isArray(leads?.data?.leads)
+            ? leads.data.leads
+            : [];
+        }
+      }
+      this._state.results = [entry, ...this._state.results].slice(
+        0,
+        RESULT_LIMIT,
+      );
+      return entry;
+    } finally {
+      if (epoch === this._investigationEpoch) {
+        this._state.investigating = false;
+        this._publishNow();
+      }
+    }
+  }
+
+  /**
+   * One bounded conversation turn with the local model. Fallback notes stay
+   * out of what the model is sent, so it never reads its own unavailability
+   * back as conversation.
+   * @param {string} message
+   * @returns {Promise<object|null>} The assistant turn, or null when the
+   *   request was superseded or nothing could run.
+   */
+  async sendChat(message) {
+    const text = String(message ?? '').trim();
+    if (!text || !this._service?.chat) return null;
+    const epoch = ++this._chatEpoch;
+    this._state.turns = [
+      ...this._state.turns,
+      { id: this._nextId++, role: 'user', text },
+    ].slice(-CHAT_TURN_LIMIT);
+    this._state.chatting = true;
+    this._publishNow();
+    try {
+      const messages = [
+        { role: 'system', content: workbenchChatSystem() },
+        ...this._state.turns
+          .filter((turn) => turn.role === 'user' || turn.ai !== false)
+          .map(({ role, text: content }) => ({ role, content })),
+      ];
+      const outcome = await this._service.chat({ messages });
+      if (epoch !== this._chatEpoch) return null;
+      const answered =
+        outcome?.ok && typeof outcome.text === 'string'
+          ? outcome.text.trim()
+          : '';
+      const turn = answered
+        ? { id: this._nextId++, role: 'assistant', text: answered, ai: true }
+        : {
+            id: this._nextId++,
+            role: 'assistant',
+            text: CHAT_UNAVAILABLE_NOTE,
+            ai: false,
+          };
+      this._state.turns = [...this._state.turns, turn].slice(-CHAT_TURN_LIMIT);
+      return turn;
+    } finally {
+      if (epoch === this._chatEpoch) {
+        this._state.chatting = false;
+        this._publishNow();
+      }
+    }
+  }
+}

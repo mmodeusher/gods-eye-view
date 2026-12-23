@@ -11,6 +11,7 @@ import SceneChromeView from './SceneChromeView.vue';
 import ProviderSettingsView from './ProviderSettingsView.vue';
 import IntelHudView from './IntelHudView.vue';
 import StoriesView from './StoriesView.vue';
+import InvestigationWorkbenchView from './InvestigationWorkbenchView.vue';
 
 /**
  * Application views by name. A page places each one with a host element,
@@ -24,6 +25,7 @@ export const APPLICATION_VIEWS = Object.freeze({
   'display-controls': DisplayControlsView,
   'command-dock': CommandDockView,
   'layer-panels': LayerPanelsView,
+  'investigation-workbench': InvestigationWorkbenchView,
   context: ContextView,
   welcome: WelcomeView,
   'intel-hud': IntelHudView,

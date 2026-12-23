@@ -18,6 +18,41 @@ import {
   findPhoneMatchesInCase,
   getCarrierInfo,
 } from './osint/phone.js';
+import {
+  createLocalModelClient,
+  DEFAULT_BASE_URL,
+  DEFAULT_MODEL,
+} from './osint/ai/localModelClient.js';
+import { createAiStatus } from './osint/ai/aiStatus.js';
+import { createOsintAi } from './osint/ai/osintAi.js';
+
+/**
+ * localStorage key holding the AI configuration (`{ baseUrl, model }`),
+ * separate from the result cache (`gev_osint_cache`).
+ */
+export const AI_CONFIG_STORAGE_KEY = 'gev_osint_ai';
+
+/**
+ * Read the persisted AI configuration, or null when absent/unreadable.
+ * A blocked or malformed store simply means "defaults".
+ * @returns {{ baseUrl?: string, model?: string } | null}
+ */
+function readAiConfig() {
+  try {
+    const saved = localStorage.getItem(AI_CONFIG_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const config = {};
+    if (typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim())
+      config.baseUrl = parsed.baseUrl.trim();
+    if (typeof parsed.model === 'string' && parsed.model.trim())
+      config.model = parsed.model.trim();
+    return Object.keys(config).length ? config : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * OSINT Service class
@@ -29,6 +64,8 @@ import {
  * - CCTV camera discovery (future)
  * - Cache management
  * - Enhanced phone correlation features
+ * - Local-model AI tasks (summarize, leads, correlation, classification)
+ *   with deterministic fallbacks (`osint/ai/`)
  */
 export class OSINTService {
   /**
@@ -39,6 +76,8 @@ export class OSINTService {
    * @param {CaseManager} [options.caseManager] - Case manager for correlation
    * @param {AnnotationPersistence} [options.annotationPersistence] - Annotation persistence
    * @param {Object} [options.apiConfig] - Optional API configuration
+   * @param {Function} [options.fetchImpl] - Injectable transport for the local
+   *   model AI layer (tests stub it; the default is the global fetch)
    */
   constructor(options = {}) {
     this.resolver =
@@ -48,6 +87,18 @@ export class OSINTService {
     this.annotationPersistence = options.annotationPersistence || null;
     this.apiConfig = options.apiConfig || {};
 
+    // Local-model AI layer: configured endpoint + model, lazily built so a
+    // service that never asks for AI never constructs a client.
+    this._aiConfig = {
+      baseUrl: DEFAULT_BASE_URL,
+      model: DEFAULT_MODEL,
+      ...readAiConfig(),
+    };
+    this._aiFetchImpl =
+      typeof options.fetchImpl === 'function' ? options.fetchImpl : null;
+    /** @type {{ client: object, status: object, ai: object } | null} */
+    this._ai = null;
+
     // Lookup statistics
     this._stats = {
       totalLookups: 0,
@@ -55,6 +106,134 @@ export class OSINTService {
       failedLookups: 0,
       cacheHits: 0,
     };
+  }
+
+  // ── Local-model AI layer ───────────────────────────────────────────────────
+
+  /**
+   * Build (once per configuration) the client, prober and task surface the
+   * AI methods delegate to.
+   * @private
+   */
+  _ensureAi() {
+    if (!this._ai) {
+      const transport = this._aiFetchImpl
+        ? { fetchImpl: this._aiFetchImpl }
+        : {};
+      const client = createLocalModelClient({
+        baseUrl: this._aiConfig.baseUrl,
+        model: this._aiConfig.model,
+        ...transport,
+      });
+      this._ai = {
+        client,
+        status: createAiStatus({
+          baseUrl: this._aiConfig.baseUrl,
+          model: this._aiConfig.model,
+          ...transport,
+        }),
+        ai: createOsintAi({ client }),
+      };
+    }
+    return this._ai;
+  }
+
+  /**
+   * The AI configuration in use (a copy; mutating it changes nothing).
+   * @returns {{ baseUrl: string, model: string }}
+   */
+  getAiConfig() {
+    return { ...this._aiConfig };
+  }
+
+  /**
+   * Point the AI layer at another OpenAI-compatible endpoint and/or model,
+   * persisting the choice in `gev_osint_ai`. The next AI call builds a fresh
+   * client and re-probes; the deterministic lookups never consult it.
+   * @param {Object} [config]
+   * @param {string} [config.baseUrl] - OpenAI-compatible endpoint
+   * @param {string} [config.model] - Model name
+   * @returns {{ baseUrl: string, model: string }} The configuration in use
+   */
+  configureAi(config = {}) {
+    if (typeof config.baseUrl === 'string' && config.baseUrl.trim())
+      this._aiConfig.baseUrl = config.baseUrl.trim();
+    if (typeof config.model === 'string' && config.model.trim())
+      this._aiConfig.model = config.model.trim();
+    this._ai = null;
+    try {
+      localStorage.setItem(
+        AI_CONFIG_STORAGE_KEY,
+        JSON.stringify(this._aiConfig),
+      );
+    } catch (error) {
+      console.warn('[OSINTService] Failed to persist AI configuration:', error);
+    }
+    return this.getAiConfig();
+  }
+
+  /**
+   * Probe whether a local model answers at the configured endpoint.
+   * @returns {Promise<{ status: 'present' | 'absent' | 'unknown', models: string[] }>}
+   */
+  async getAiStatus() {
+    return this._ensureAi().status.probe();
+  }
+
+  /**
+   * Summarize one lookup result (model brief when a model answers,
+   * deterministic rule summary otherwise).
+   * @param {{ kind: string, result: unknown, timeoutMs?: number, signal?: AbortSignal }} request
+   * @returns {Promise<{ ai: boolean, text: string, data: Object }>}
+   */
+  async summarizeHits(request) {
+    return this._ensureAi().ai.summarizeHits(request);
+  }
+
+  /**
+   * Suggest concrete next investigation steps for a result.
+   * @param {{ kind: string, result: unknown, investigation?: unknown, timeoutMs?: number, signal?: AbortSignal }} request
+   * @returns {Promise<{ ai: boolean, text: string, data: Object }>}
+   */
+  async suggestLeads(request) {
+    return this._ensureAi().ai.suggestLeads(request);
+  }
+
+  /**
+   * Narrate how scored entity connections relate.
+   * @param {{ entities: unknown, connections: unknown, timeoutMs?: number, signal?: AbortSignal }} request
+   * @returns {Promise<{ ai: boolean, text: string, data: Object }>}
+   */
+  async correlateEntities(request) {
+    return this._ensureAi().ai.correlateEntities(request);
+  }
+
+  /**
+   * Classify an investigator input into a known kind (deterministic floor,
+   * model refinement when one answers).
+   * @param {unknown} input
+   * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options]
+   * @returns {Promise<{ ai: boolean, kind: string, text: string, data: Object }>}
+   */
+  async classifyInput(input, options) {
+    return this._ensureAi().ai.classifyInput(input, options);
+  }
+
+  /**
+   * One-shot chat with the local model — the workbench conversation strip's
+   * transport. Never throws; a normalized `{ ok, text, error }` answers.
+   * @param {Object} [request]
+   * @param {Array<{ role: string, content: string }>} [request.messages]
+   * @param {number} [request.timeoutMs]
+   * @returns {Promise<import('./osint/ai/localModelClient.js').ChatResult>}
+   */
+  async chat({ messages, timeoutMs } = {}) {
+    return this._ensureAi().client.chatCompletion({
+      messages: Array.isArray(messages) ? messages : [],
+      temperature: 0.2,
+      maxTokens: 512,
+      ...(timeoutMs != null ? { timeoutMs } : {}),
+    });
   }
 
   /**

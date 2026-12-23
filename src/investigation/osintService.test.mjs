@@ -101,3 +101,135 @@ test('the dead enhancedCorrelatePhoneWithCase shim is gone', (t) => {
   assert.equal(service.enhancedCorrelatePhoneWithCase, undefined);
   assert.equal('enhancedCorrelatePhoneWithCase' in service, false);
 });
+
+// ── Local-model AI wiring ────────────────────────────────────────────────────
+
+/** A phone lookup result for the AI task tests. */
+const PHONE_RESULT = {
+  phoneNumber: '512-555-0123',
+  parsed: { isValid: true, e164: '+15125550123', national: '512-555-0123' },
+  geolocation: { areaCode: '512', city: 'Austin', state: 'TX' },
+  carrier: { type: 'mobile' },
+};
+
+test('configureAi persists the endpoint and model, and a new service reads it back', (t) => {
+  const data = fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  assert.deepEqual(service.getAiConfig(), {
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    model: 'qwen4:latest',
+  });
+
+  const configured = service.configureAi({
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    model: 'lm-studio-model',
+  });
+  assert.deepEqual(configured, {
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    model: 'lm-studio-model',
+  });
+  assert.deepEqual(JSON.parse(data.get('gev_osint_ai')), configured);
+
+  // A service built after the choice starts from it.
+  const reopened = createDefaultOSINTService();
+  assert.deepEqual(reopened.getAiConfig(), configured);
+});
+
+test('getAiStatus reports present when the endpoint answers with models', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = new OSINTService({
+    resolver: stubResolver({ success: true, type: 'phone' }),
+    fetchImpl: async (url) => {
+      assert.match(url, /\/models$/);
+      return {
+        ok: true,
+        json: async () => ({ data: [{ id: 'qwen4:latest' }] }),
+      };
+    },
+  });
+  const presence = await service.getAiStatus();
+  assert.deepEqual(presence, { status: 'present', models: ['qwen4:latest'] });
+});
+
+test('getAiStatus reports absent when nothing answers', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = new OSINTService({
+    resolver: stubResolver({ success: true, type: 'phone' }),
+    fetchImpl: async () => {
+      throw new Error('Failed to fetch');
+    },
+  });
+  const presence = await service.getAiStatus();
+  assert.deepEqual(presence, { status: 'absent', models: [] });
+});
+
+test('AI tasks use the model when it answers and fall back deterministically when it does not', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const chatCalls = [];
+  const service = new OSINTService({
+    resolver: stubResolver({ success: true, type: 'phone' }),
+    fetchImpl: async (url, init) => {
+      if (url.endsWith('/chat/completions')) {
+        chatCalls.push(JSON.parse(init.body));
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [{ message: { content: 'A valid Austin number.' } }],
+          }),
+        };
+      }
+      throw new Error('no models here');
+    },
+  });
+
+  const summary = await service.summarizeHits({
+    kind: 'phone',
+    result: PHONE_RESULT,
+  });
+  assert.equal(summary.ai, true);
+  assert.equal(summary.text, 'A valid Austin number.');
+  assert.equal(chatCalls.length, 1);
+  assert.equal(chatCalls[0].model, 'qwen4:latest');
+
+  // The same tasks with a dead endpoint answer deterministically, never throw.
+  const offline = new OSINTService({
+    resolver: stubResolver({ success: true, type: 'phone' }),
+    fetchImpl: async () => {
+      throw new Error('offline');
+    },
+  });
+  const fallback = await offline.summarizeHits({
+    kind: 'phone',
+    result: PHONE_RESULT,
+  });
+  assert.equal(fallback.ai, false);
+  assert.match(fallback.text, /\+15125550123/);
+
+  const classified = await offline.classifyInput('+15125550123');
+  assert.equal(classified.kind, 'phone');
+  assert.equal(classified.ai, false);
+
+  const leads = await offline.suggestLeads({
+    kind: 'phone',
+    result: PHONE_RESULT,
+  });
+  assert.equal(leads.ai, false);
+  assert.ok(Array.isArray(leads.data.leads));
+  assert.ok(leads.data.leads.length > 0);
+
+  const narrative = await offline.correlateEntities({
+    entities: [],
+    connections: [],
+  });
+  assert.equal(narrative.ai, false);
+
+  const chat = await offline.chat({
+    messages: [{ role: 'user', content: 'hello' }],
+  });
+  assert.equal(chat.ok, false);
+  assert.equal(chat.error.code, 'network');
+});

@@ -5916,5 +5916,21 @@
   "Carrier:": "Оператор:",
   "Lookup Time:": "Час пошуку:",
   "No phone lookup data yet — enter a number and click Lookup": "Даних пошуку номера ще немає — введіть номер і натисніть «Знайти»",
-  "Error retrieving phone lookup data.": "Помилка під час отримання даних пошуку номера."
+  "Error retrieving phone lookup data.": "Помилка під час отримання даних пошуку номера.",
+  "No local model is running — start Ollama, or point the AI layer at another OpenAI-compatible endpoint, and try again.": "Локальну модель не запущено — запустіть Ollama або вкажіть шару ШІ інший сумісний з OpenAI ендпоінт і повторіть спробу.",
+  "Local model ready": "Локальна модель готова",
+  "No local model found": "Локальну модель не знайдено",
+  "Local model status unknown": "Стан локальної моделі невідомий",
+  "AI WORKBENCH": "Робоча область ШІ",
+  "Phone number, email, domain or handle": "Номер телефону, електронна пошта, домен або псевдонім",
+  "Investigate": "Розслідувати",
+  "Run an investigation to see results here": "Проведіть розслідування, щоб побачити результати тут",
+  "Only phone lookups run offline today.": "Сьогодні офлайн працюють лише запити номерів телефонів.",
+  "Ask the local model about your investigation": "Запитайте локальну модель про ваше розслідування",
+  "Ask the local model…": "Запитайте локальну модель…",
+  "Ask": "Запитати",
+  "Case AI": "ШІ справи",
+  "Summarize hits": "Коротко викласти знахідки",
+  "Suggest leads": "Запропонувати напрями",
+  "No OSINT hits for this case yet.": "За цією справою поки немає OSINT-знахідок."
 }

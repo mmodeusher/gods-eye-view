@@ -5361,5 +5361,21 @@
   "Carrier:": "運營商：",
   "Lookup Time:": "查詢時間：",
   "No phone lookup data yet — enter a number and click Lookup": "暫無電話查詢數據 — 輸入號碼並點擊“查詢”",
-  "Error retrieving phone lookup data.": "獲取電話查詢數據時出錯。"
+  "Error retrieving phone lookup data.": "獲取電話查詢數據時出錯。",
+  "No local model is running — start Ollama, or point the AI layer at another OpenAI-compatible endpoint, and try again.": "本地模型未運行——請啟動 Ollama，或將 AI 層指向其他兼容 OpenAI 的端點後重試。",
+  "Local model ready": "本地模型已就緒",
+  "No local model found": "未找到本地模型",
+  "Local model status unknown": "本地模型狀態未知",
+  "AI WORKBENCH": "AI工作臺",
+  "Phone number, email, domain or handle": "電話號碼、電子郵件、域名或用戶名",
+  "Investigate": "調查",
+  "Run an investigation to see results here": "執行調查以在此處查看結果",
+  "Only phone lookups run offline today.": "目前僅電話號碼查詢可離線運行。",
+  "Ask the local model about your investigation": "就你的調查向本地模型提問",
+  "Ask the local model…": "向本地模型提問…",
+  "Ask": "提問",
+  "Case AI": "案件AI",
+  "Summarize hits": "總結命中結果",
+  "Suggest leads": "建議線索",
+  "No OSINT hits for this case yet.": "該案件暫無 OSINT 命中結果。"
 }
