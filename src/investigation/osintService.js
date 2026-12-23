@@ -20,6 +20,7 @@ import {
 } from './osint/phone.js';
 import {
   createLocalModelClient,
+  isExcludedModelName,
   DEFAULT_BASE_URL,
   DEFAULT_MODEL,
 } from './osint/ai/localModelClient.js';
@@ -94,6 +95,26 @@ export class OSINTService {
       model: DEFAULT_MODEL,
       ...readAiConfig(),
     };
+    // Project policy filter (user decision, 2026-12-23): a persisted model
+    // name matching /heretic/i is never selected — fall back to the default
+    // and record why. Storage is normalized too, so the excluded name does
+    // not linger for the next load.
+    if (isExcludedModelName(this._aiConfig.model)) {
+      console.warn(
+        `[OSINTService] Configured model "${this._aiConfig.model}" is excluded ` +
+          `by project policy (decensored "-heretic" variants); falling back ` +
+          `to the default model "${DEFAULT_MODEL}".`,
+      );
+      this._aiConfig.model = DEFAULT_MODEL;
+      try {
+        localStorage.setItem(
+          AI_CONFIG_STORAGE_KEY,
+          JSON.stringify(this._aiConfig),
+        );
+      } catch {
+        /* best effort; the in-memory fallback still holds */
+      }
+    }
     this._aiFetchImpl =
       typeof options.fetchImpl === 'function' ? options.fetchImpl : null;
     /** @type {{ client: object, status: object, ai: object } | null} */
@@ -158,8 +179,21 @@ export class OSINTService {
   configureAi(config = {}) {
     if (typeof config.baseUrl === 'string' && config.baseUrl.trim())
       this._aiConfig.baseUrl = config.baseUrl.trim();
-    if (typeof config.model === 'string' && config.model.trim())
-      this._aiConfig.model = config.model.trim();
+    if (typeof config.model === 'string' && config.model.trim()) {
+      // Project policy filter (user decision, 2026-12-23): an explicitly
+      // configured heretic model name is never selected — fall back to the
+      // default and record why. The excluded name is not persisted.
+      if (isExcludedModelName(config.model.trim())) {
+        console.warn(
+          `[OSINTService] Requested model "${config.model.trim()}" is excluded ` +
+            `by project policy (decensored "-heretic" variants); using the ` +
+            `default model "${DEFAULT_MODEL}" instead.`,
+        );
+        this._aiConfig.model = DEFAULT_MODEL;
+      } else {
+        this._aiConfig.model = config.model.trim();
+      }
+    }
     this._ai = null;
     try {
       localStorage.setItem(

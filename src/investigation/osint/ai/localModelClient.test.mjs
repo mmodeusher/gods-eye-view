@@ -4,6 +4,8 @@ import test from 'node:test';
 import {
   createLocalModelClient,
   normalizeBaseUrl,
+  isExcludedModelName,
+  resolveModelName,
   DEFAULT_BASE_URL,
   DEFAULT_MODEL,
 } from './localModelClient.js';
@@ -180,4 +182,111 @@ test('listModels failures are normalized', async () => {
   const second = await httpError.listModels();
   assert.equal(second.error.code, 'http');
   assert.equal(second.error.status, 500);
+});
+
+// ── Project policy filter: decensored "-heretic" variants ────────────────────
+// User decision (2026-12-23): the app must never list, probe, select, or use
+// a heretic model, regardless of what the local runtime offers or what the
+// config says. These tests pin that boundary.
+
+test('the policy filter matches heretic names case-insensitively', () => {
+  assert.equal(isExcludedModelName('qwen4-heretic:latest'), true);
+  assert.equal(isExcludedModelName('QWEN3-HERETIC:8b'), true);
+  assert.equal(isExcludedModelName('qwen4:latest'), false);
+  assert.equal(isExcludedModelName('llama3.1:8b'), false);
+  assert.equal(isExcludedModelName(''), false);
+
+  const excluded = resolveModelName('qwen3-heretic:8b');
+  assert.equal(excluded.model, DEFAULT_MODEL);
+  assert.equal(excluded.excluded, 'qwen3-heretic:8b');
+  assert.match(excluded.reason, /heretic/i);
+
+  const kept = resolveModelName('llama3.1:8b');
+  assert.equal(kept.model, 'llama3.1:8b');
+  assert.equal(kept.excluded, null);
+  assert.equal(kept.reason, null);
+});
+
+test('listModels excludes heretic models from the OpenAI shape', async () => {
+  const client = createLocalModelClient({
+    fetchImpl: async () =>
+      Response.json({
+        data: [
+          { id: 'qwen4:latest' },
+          { id: 'qwen4-heretic:latest' },
+          { id: 'llama3.1:8b' },
+          { id: 'QWEN3-HERETIC:8b' },
+        ],
+      }),
+  });
+  const listed = await client.listModels();
+  assert.equal(listed.ok, true);
+  assert.deepEqual(listed.models, ['qwen4:latest', 'llama3.1:8b']);
+  for (const name of listed.models) {
+    assert.doesNotMatch(name, /heretic/i);
+  }
+});
+
+test('listModels excludes heretic models from a bare array too', async () => {
+  const client = createLocalModelClient({
+    fetchImpl: async () => Response.json(['qwen3-heretic:8b', 'qwen4:latest']),
+  });
+  const listed = await client.listModels();
+  assert.deepEqual(listed.models, ['qwen4:latest']);
+});
+
+test('a configured heretic model name falls back to the default and records why', async () => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  try {
+    const seen = [];
+    const client = createLocalModelClient({
+      model: 'qwen4-heretic:latest',
+      fetchImpl: async (url, init) => {
+        seen.push(JSON.parse(init.body));
+        return chatResponse('ok');
+      },
+    });
+    assert.equal(client.model, DEFAULT_MODEL);
+    assert.equal(client.excludedModel, 'qwen4-heretic:latest');
+    const result = await client.chatCompletion({
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    assert.equal(result.ok, true);
+    assert.equal(seen[0].model, DEFAULT_MODEL);
+    assert.ok(
+      warnings.some((w) => /heretic/i.test(w)),
+      'the exclusion reason is recorded',
+    );
+  } finally {
+    console.warn = original;
+  }
+});
+
+test('a per-call heretic model override falls back to the default', async () => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  try {
+    const seen = [];
+    const client = createLocalModelClient({
+      fetchImpl: async (url, init) => {
+        seen.push(JSON.parse(init.body));
+        return chatResponse('ok');
+      },
+    });
+    const result = await client.chatCompletion({
+      messages: [{ role: 'user', content: 'hi' }],
+      model: 'qwen3-heretic:8b',
+    });
+    assert.equal(result.ok, true);
+    assert.equal(seen[0].model, DEFAULT_MODEL);
+    assert.ok(
+      warnings.some((w) => /heretic/i.test(w)),
+      'the exclusion reason is recorded',
+    );
+  } finally {
+    console.warn = original;
+  }
 });

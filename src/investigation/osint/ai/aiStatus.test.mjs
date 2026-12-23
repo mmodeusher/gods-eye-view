@@ -125,3 +125,36 @@ test('unknown outcomes are not cached, so they retry immediately', async () => {
   await status.probe();
   assert.equal(calls, 2, 'ambiguous outcomes must not be pinned for the cache window');
 });
+
+// ── Project policy filter: decensored "-heretic" variants ────────────────────
+// User decision (2026-12-23): heretic models must never appear in the probe's
+// reported list, regardless of what the runtime offers.
+
+test('probe excludes heretic models from the reported list', async () => {
+  const status = createAiStatus({
+    fetchImpl: async () =>
+      Response.json({
+        data: [
+          { id: 'qwen4:latest' },
+          { id: 'qwen4-heretic:latest' },
+          { id: 'llama3.1:8b' },
+          { id: 'QWEN3-HERETIC:8b' },
+        ],
+      }),
+  });
+  const result = await status.probe();
+  assert.equal(result.status, 'present');
+  assert.deepEqual(result.models, ['qwen4:latest', 'llama3.1:8b']);
+  for (const name of result.models) {
+    assert.doesNotMatch(name, /heretic/i);
+  }
+});
+
+test('classifyProbe re-filters heretic names from a raw list', () => {
+  const presence = classifyProbe({
+    ok: true,
+    models: ['qwen4-heretic:latest', 'qwen4:latest'],
+    error: null,
+  });
+  assert.deepEqual(presence, { status: 'present', models: ['qwen4:latest'] });
+});
