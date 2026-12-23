@@ -51,8 +51,6 @@ import { getStateTimezones, getPrimaryStateTimezone, convertToStateTime } from '
  * @returns {PhoneParseResult} Parsed and validated result
  */
 export function parsePhoneNumber(input) {
-  console.log('[parsePhoneNumber] Input:', input);
-  
   if (!input || typeof input !== 'string') {
     console.warn('[parsePhoneNumber] Invalid input (null/undefined/not string)');
     return {
@@ -65,11 +63,9 @@ export function parsePhoneNumber(input) {
   }
 
   const original = input.trim();
-  console.log('[parsePhoneNumber] Trimmed original:', original);
   
   // Extract only digits and leading +
   const cleaned = original.replace(/[^\d+]/g, '');
-  console.log('[parsePhoneNumber] Cleaned (digits only):', cleaned);
   
   // Determine country code and strip it for NANP processing
   let countryCode = 'US';
@@ -77,16 +73,16 @@ export function parsePhoneNumber(input) {
   
   if (cleaned.startsWith('+')) {
     const possibleCC = cleaned.substring(1, 4);
-    console.log('[parsePhoneNumber] Starts with +, possibleCC:', possibleCC);
     
-    if (possibleCC === '1') {
-      // +1 is country code for US/Canada (NANP)
+    if (cleaned.startsWith('+1')) {
+      // +1 is country code for US/Canada (NANP). E.164 country codes run
+      // 1-3 digits, but every code starting with 1 is the single-digit
+      // NANP code, so it must be checked before the generic 3-digit
+      // international match below.
       countryCode = 'US';
       nationalNumber = cleaned.substring(2);
-      console.log('[parsePhoneNumber] NANP number detected, nationalNumber:', nationalNumber);
     } else if (/\d{3}/.test(possibleCC)) {
       // Non-NANP number - return as international
-      console.log('[parsePhoneNumber] International number detected');
       return {
         isValid: true,
         original,
@@ -107,19 +103,14 @@ export function parsePhoneNumber(input) {
     }
   } else if (cleaned.startsWith('1') && cleaned.length >= 10) {
     // Starts with 1 but no + prefix - likely NANP without country code
-    console.log('[parsePhoneNumber] Starts with 1, stripping country code');
     nationalNumber = cleaned.substring(1);
   }
-
-  console.log('[parsePhoneNumber] Final nationalNumber:', nationalNumber, 'length:', nationalNumber.length);
   
   // Validate NANP number length (must be 10 digits for domestic, 7+ area code for partial)
   if (nationalNumber.length === 10) {
     const areaCode = nationalNumber.substring(0, 3);
     const exchange = nationalNumber.substring(3, 6);
     const lineNumber = nationalNumber.substring(6);
-    
-    console.log('[parsePhoneNumber] 10-digit number: areaCode=', areaCode, 'exchange=', exchange, 'line=', lineNumber);
     
     return buildParseResult({
       original,

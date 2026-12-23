@@ -35,6 +35,7 @@ const sceneDirector = fs.readFileSync(path.join(ROOT, 'src', 'scenes', 'director
 const manager = fs.readFileSync(path.join(ROOT, 'src', 'data', 'lifecycle.js'), 'utf8');
 const contextLayer = readLayerSource(path.join(ROOT, 'src', 'data', 'militaryAwareness.js'), 'utf8');
 const voiceActions = fs.readFileSync(path.join(ROOT, 'src', 'voice', 'gevActions.js'), 'utf8');
+const applicationShell = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'applicationShell.js'), 'utf8');
 
 test('Cockpit has one reset action beside its bottom exit path', () => {
   assert.doesNotMatch(html, /id="cockpit-quick-entry"/);
@@ -204,9 +205,12 @@ test('programmatic Context layer changes cannot bypass explicit expansion policy
 });
 
 test('share startup isolates panel defaults from recipient-local collapse preferences', () => {
-  const parseIndex = ui.indexOf('this._shareRestoration.attachLinks(this.shareLinkManager);');
+  // Scope the source-ordering check to the UI construction owner: other shell
+  // sources (e.g. PanelChrome.refresh()) may legitimately reuse the same call
+  // strings, and the concatenated blob order is not execution order.
+  const parseIndex = applicationShell.indexOf('this._shareRestoration.attachLinks(this.shareLinkManager);');
   assert.match(shellMethod('attachLinks').toString(), /this\._initialShareState = shareLinkManager\.parseInitialHash\(\)/);
-  const panelChromeIndex = ui.indexOf('this._initPanelChrome();');
+  const panelChromeIndex = applicationShell.indexOf('this._initPanelChrome();');
   assert.ok(parseIndex >= 0, 'initial share state must be parsed during UI construction');
   assert.ok(
     parseIndex < panelChromeIndex,
