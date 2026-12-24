@@ -5740,7 +5740,6 @@
   "Phone number, email, domain or handle": "Teléfono, correo electrónico, dominio o usuario",
   "Investigate": "Investigar",
   "Run an investigation to see results here": "Realiza una investigación para ver los resultados aquí",
-  "Only phone lookups run offline today.": "Hoy solo las búsquedas de teléfonos funcionan sin conexión.",
   "Ask the local model about your investigation": "Pregunta al modelo local sobre tu investigación",
   "Ask the local model…": "Pregunta al modelo local…",
   "Ask": "Preguntar",
@@ -5758,5 +5757,6 @@
   "No cases yet — create one to start investigating": "Aún no hay casos — cree uno para empezar a investigar",
   "Confirm": "Confirmar",
   "Case name": "Nombre del caso",
-  "Delete case \"{name}\"?": "¿Eliminar el caso \"{name}\"?"
+  "Delete case \"{name}\"?": "¿Eliminar el caso \"{name}\"?",
+  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "El taller realiza hoy búsquedas de teléfonos; los análisis de correo electrónico, nombre de usuario, dominio/IP y medio también se ejecutan sin conexión."
 }

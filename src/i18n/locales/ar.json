@@ -6295,7 +6295,6 @@
   "Phone number, email, domain or handle": "رقم الهاتف أو البريد الإلكتروني أو النطاق أو المعرف",
   "Investigate": "تحقّق",
   "Run an investigation to see results here": "شغّل تحقّقًا لترى النتائج هنا",
-  "Only phone lookups run offline today.": "حاليًا تعمل استعلامات الهواتف فقط دون اتصال.",
   "Ask the local model about your investigation": "اسأل النموذج المحلي عن تحقّقك",
   "Ask the local model…": "اسأل النموذج المحلي…",
   "Ask": "اسأل",
@@ -6316,5 +6315,6 @@
   "No cases yet — create one to start investigating": "لا توجد قضايا بعد — أنشئ واحدة لبدء التحري",
   "Confirm": "تأكيد",
   "Case name": "اسم القضية",
-  "Delete case \"{name}\"?": "حذف القضية «{name}»؟"
+  "Delete case \"{name}\"?": "حذف القضية «{name}»؟",
+  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "مساحة العمل تشغّل استعلامات الهواتف حاليًا؛ تحليلات البريد الإلكتروني واسم المستخدم والنطاق/IP والوسائط تعمل أيضًا دون اتصال."
 }

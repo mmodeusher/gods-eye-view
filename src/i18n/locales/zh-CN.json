@@ -5370,7 +5370,6 @@
   "Phone number, email, domain or handle": "电话号码、电子邮件、域名或用户名",
   "Investigate": "调查",
   "Run an investigation to see results here": "执行调查以在此处查看结果",
-  "Only phone lookups run offline today.": "目前仅电话号码查询可离线运行。",
   "Ask the local model about your investigation": "就你的调查向本地模型提问",
   "Ask the local model…": "向本地模型提问…",
   "Ask": "提问",
@@ -5386,5 +5385,6 @@
   "No cases yet — create one to start investigating": "暂无案件——创建一个开始调查",
   "Confirm": "确认",
   "Case name": "案件名称",
-  "Delete case \"{name}\"?": "删除案件“{name}”？"
+  "Delete case \"{name}\"?": "删除案件“{name}”？",
+  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "工作台目前运行电话号码查询；电子邮件、用户名、域名/IP和媒体分析也可离线运行。"
 }

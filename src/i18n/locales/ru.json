@@ -5925,7 +5925,6 @@
   "Phone number, email, domain or handle": "Номер телефона, электронная почта, домен или псевдоним",
   "Investigate": "Расследовать",
   "Run an investigation to see results here": "Проведите расследование, чтобы увидеть результаты здесь",
-  "Only phone lookups run offline today.": "Сегодня офлайн работают только запросы номеров телефонов.",
   "Ask the local model about your investigation": "Спросите локальную модель о вашем расследовании",
   "Ask the local model…": "Спросите локальную модель…",
   "Ask": "Спросить",
@@ -5944,5 +5943,6 @@
   "No cases yet — create one to start investigating": "Дел пока нет — создайте одно, чтобы начать расследование",
   "Confirm": "Подтвердить",
   "Case name": "Название дела",
-  "Delete case \"{name}\"?": "Удалить дело «{name}»?"
+  "Delete case \"{name}\"?": "Удалить дело «{name}»?",
+  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "Рабочая область сегодня выполняет запросы номеров телефонов; анализ электронной почты, имени пользователя, домена/IP и медиа также работает офлайн."
 }

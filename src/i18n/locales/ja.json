@@ -5370,7 +5370,6 @@
   "Phone number, email, domain or handle": "電話番号、メールアドレス、ドメイン、またはユーザー名",
   "Investigate": "調査",
   "Run an investigation to see results here": "調査を実行すると、ここに結果が表示されます",
-  "Only phone lookups run offline today.": "現在オフラインで動作するのは電話番号の検索のみです。",
   "Ask the local model about your investigation": "ローカルモデルに調査について質問する",
   "Ask the local model…": "ローカルモデルに質問…",
   "Ask": "質問",
@@ -5386,5 +5385,6 @@
   "No cases yet — create one to start investigating": "ケースがまだありません — 1つ作成して調査を始めてください",
   "Confirm": "確認",
   "Case name": "ケース名",
-  "Delete case \"{name}\"?": "ケース「{name}」を削除しますか？"
+  "Delete case \"{name}\"?": "ケース「{name}」を削除しますか？",
+  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "ワークベンチでは現在電話番号の検索を実行します。メール、ユーザー名、ドメイン/IP、メディアの解析もオフラインで動作します。"
 }

@@ -109,6 +109,31 @@ test('result cards render the summary plainly and the leads as chips', async (t)
   assert.equal(chips[0].textContent, 'lead one');
 });
 
+test('a non-phone result renders the accurate offline note', async (t) => {
+  const { store, stack } = mount(t);
+  store.publish({
+    results: [
+      {
+        id: 1,
+        input: 'someone@example.com',
+        kind: 'email',
+        lookup: null,
+        summary: null,
+        leads: [],
+      },
+    ],
+    turns: [],
+  });
+  await nextTick();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const note = panel.querySelector('.workbench-result__note');
+  assert.ok(note, 'the non-phone result renders its note');
+  assert.equal(
+    note.textContent,
+    'The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.',
+  );
+});
+
 test('chat turns render as published, user and assistant alike', async (t) => {
   const { store, stack } = mount(t);
   store.publish({
