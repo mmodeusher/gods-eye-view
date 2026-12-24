@@ -17,7 +17,10 @@
   pointer-events: auto;
 }
 
-#investigation-workbench-panel-inner {
+/* The inner wears the class UiPanel renders (`${id}-inner`), not an id: the
+   id form of this selector never matched, so the glass surface, the bounded
+   height and the scroll below were dead code. */
+.investigation-workbench-panel-inner {
   position: relative;
   display: flex;
   flex-direction: column;
