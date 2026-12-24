@@ -63,8 +63,9 @@ export class OSINTResolver {
     // The six verticals of the OSINT buildout (plans/osint-ai-buildout.md
     // §3.2). Email, username, and domain/ip ship real offline-first
     // analysis (Phase 4); the network vertical's RDAP/DNS enrichment is
-    // opt-in (decision §8 Q6). Media and correlation remain honest Phase 4
-    // stubs for now.
+    // opt-in (decision §8 Q6). Media ships the local EXIF pipeline for
+    // bytes input (filename-only references stay honest stubs);
+    // correlation is the remaining honest Phase 4 stub.
     this._handlers.set('email', this._resolveEmail.bind(this));
     this._handlers.set('username', this._resolveUsername.bind(this));
     this._handlers.set('domain', this._resolveDomainOrIp.bind(this));
@@ -328,13 +329,18 @@ export class OSINTResolver {
   }
 
   /**
-   * Resolve a media reference through the media vertical (Phase 4 stub).
+   * Resolve media through the media vertical. Bytes-input references
+   * (context.media) run the local EXIF pipeline; a bare filename
+   * reference is an honest stub.
    * @param {Object} params - Lookup parameters
    * @returns {Promise<OSINTLookupResult>}
    * @private
    */
   _resolveMedia(params) {
-    const data = resolveMediaOSINT(params.value);
+    const media = params.context?.media;
+    const data = resolveMediaOSINT(params.value, {
+      ...(media ? { bytes: media.bytes, name: media.name } : {}),
+    });
     return { ...data, type: params.type };
   }
 

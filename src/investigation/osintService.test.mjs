@@ -325,27 +325,34 @@ test('stubbed verticals report honestly through investigate', async (t) => {
   fakeStorage(t);
   silenceConsole(t);
   const service = createDefaultOSINTService();
-  const stubbedKinds = [
-    ['IMG_1234.JPG', 'media'],
-    ['who was at the warehouse', 'text'],
-  ];
-  for (const [input, kind] of stubbedKinds) {
-    const result = await service.investigate(input);
-    assert.equal(result.kind, kind, input);
-    assert.equal(result.success, false, input);
-    assert.equal(result.stub, true, input);
-    // Honest stubs fabricate nothing: no findings, no invented fields.
-    assert.deepEqual(result.findings, [], input);
-    assert.match(result.note, /not yet implemented/i, input);
-    for (const banned of [
-      'geolocation',
-      'carrier',
-      'platforms',
-      'connections',
-      'summary',
-    ]) {
-      assert.equal(result[banned], undefined, `${input}: ${banned}`);
-    }
+  // Correlation is the remaining pure stub.
+  const result = await service.investigate('who was at the warehouse');
+  assert.equal(result.kind, 'text');
+  assert.equal(result.success, false);
+  assert.equal(result.stub, true);
+  // Honest stubs fabricate nothing: no findings, no invented fields.
+  assert.deepEqual(result.findings, []);
+  assert.match(result.note, /not yet implemented/i);
+  for (const banned of [
+    'geolocation',
+    'carrier',
+    'platforms',
+    'connections',
+    'summary',
+  ]) {
+    assert.equal(result[banned], undefined, banned);
+  }
+
+  // Media: a filename-only reference stays an honest stub — the EXIF
+  // pipeline is real for bytes input (pinned in media.test.mjs).
+  const media = await service.investigate('IMG_1234.JPG');
+  assert.equal(media.kind, 'media');
+  assert.equal(media.success, false);
+  assert.equal(media.stub, true);
+  assert.deepEqual(media.findings, []);
+  assert.match(media.note, /bytes/i);
+  for (const banned of ['geolocation', 'carrier', 'connections', 'summary']) {
+    assert.equal(media[banned], undefined, banned);
   }
 });
 

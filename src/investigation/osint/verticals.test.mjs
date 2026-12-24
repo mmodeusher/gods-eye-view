@@ -8,14 +8,15 @@ import { resolveMediaOSINT } from './media.js';
 import { resolveCorrelationOSINT } from './correlate.js';
 
 // ── Stub honesty ─────────────────────────────────────────────────────────────
-// The remaining pure stubs must report "not yet implemented" and nothing
+// The remaining pure stub must report "not yet implemented" and nothing
 // else: no invented findings, no fabricated lookups, no half-real fields.
-// (Email and username left this list in Phase 4: they ship real
-// offline-first analysis now, pinned below. Media and correlation are the
-// stubs that remain.)
+// (Email, username and the network vertical left this list in Phase 4:
+// they ship real offline-first analysis now, pinned below. Media left it
+// too — it ships the real EXIF pipeline for bytes input, and its
+// filename-only honesty is pinned just below. Correlation is the pure
+// stub that remains.)
 
 const STUBS = [
-  ['media', resolveMediaOSINT('IMG_1234.JPG'), 'media'],
   [
     'correlation',
     resolveCorrelationOSINT('who was at the warehouse'),
@@ -42,6 +43,27 @@ for (const [name, result, type] of STUBS) {
     assert.ok(!Number.isNaN(Date.parse(result.timestamp)));
   });
 }
+
+test('the media vertical keeps filename-only honesty (the EXIF pipeline is pinned in media.test.mjs)', () => {
+  const result = resolveMediaOSINT('IMG_1234.JPG');
+  assert.equal(result.success, false);
+  assert.equal(result.stub, true);
+  assert.equal(result.type, 'media');
+  // A filename reveals nothing: the honest message asks for the bytes and
+  // fabricates no EXIF, GPS or camera data.
+  assert.match(result.error, /bytes/i);
+  assert.ok(Array.isArray(result.nextSteps));
+  assert.equal(result.exif, undefined);
+  assert.equal(result.gps, undefined);
+  assert.deepEqual(Object.keys(result).sort(), [
+    'error',
+    'nextSteps',
+    'stub',
+    'success',
+    'timestamp',
+    'type',
+  ]);
+});
 
 // ── Email vertical: offline-first analysis (Phase 4) ────────────────────────
 // The email vertical ships real deterministic analysis from bundled data.

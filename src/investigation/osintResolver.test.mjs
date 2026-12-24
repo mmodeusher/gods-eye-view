@@ -99,7 +99,7 @@ test('a successful username lookup is cached and served from cache', async (t) =
   assert.equal(second.normalized, first.normalized);
 });
 
-test('media routing reaches the honest Phase 4 stub', async (t) => {
+test('media routing: filename-only input is an honest stub asking for bytes', async (t) => {
   const resolver = quietResolver(t);
   const result = await resolver.resolve({
     type: 'media',
@@ -107,7 +107,9 @@ test('media routing reaches the honest Phase 4 stub', async (t) => {
   });
   assert.equal(result.success, false);
   assert.equal(result.stub, true);
-  assert.match(result.error, /not yet implemented/i);
+  // The EXIF pipeline is real; a filename alone reveals nothing.
+  assert.match(result.error, /bytes/i);
+  assert.ok(Array.isArray(result.nextSteps));
 });
 
 test('correlation routing reaches the honest Phase 4 stub', async (t) => {
