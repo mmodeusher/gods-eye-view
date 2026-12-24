@@ -5,8 +5,17 @@
    in scenes.css), lays its sections out as the Context sections do
    (.station-panel-inner, .live-panel-inner), and its fields wear the kit's
    .gev-field surface (form-field.css); this file owns only the panel's layout
-   and type. The empty lines are raised to the standard secondary text
+   and type. The empty lines are raised to the readable standard text
    (foundation.css) instead of the kit's dimmest (empty-state.css). */
+
+/* The left stack is pointer-transparent over the globe (layers.css), so the
+   panel takes its own clicks back for its controls — the sanctioned way every
+   other left-stack panel does it (scenes.css, left-tools.css). Without this
+   the panel and every control inside it inherit `pointer-events: none` and
+   real input cannot reach them. */
+#left-panel-stack > #investigation-workbench-panel {
+  pointer-events: auto;
+}
 
 #investigation-workbench-panel-inner {
   position: relative;
@@ -159,10 +168,27 @@
   min-width: 0;
 }
 
-/* The kit's empty line, raised from its dimmest to the standard secondary
-   text: a helper the investigator must be able to read. */
+/* The model's next-step leads are the sentences an investigator acts on, so
+   the kit's dimmest 8px chip would hide them on glass: the workbench's lead
+   chips wear the same readable text token as the panel's helpers and body
+   (--text-primary, foundation.css) at the readable size, and they wrap to
+   their content — a lead chip is never clipped to a mid-value ellipsis. */
+#investigation-workbench-panel .workbench-result__leads .ui-chip {
+  color: var(--text-primary);
+  font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The kit's empty line, raised from its dimmest to the readable standard: a
+   helper the investigator must be able to read on glass, so it wears the
+   same text token as the panel's fields and body (.gev-field and the result
+   text ride --text-primary in foundation.css) at the readable size the
+   other panels' body lines achieve (11px, as the news readout and the
+   Authoring status line). */
 #investigation-workbench-panel .ui-empty {
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  font-size: 11px;
 }
 
 /* ── Chat strip ──────────────────────────────────────────────────────── */

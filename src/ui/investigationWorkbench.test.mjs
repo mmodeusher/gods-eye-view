@@ -200,3 +200,59 @@ test('the workbench degrades without a service', async () => {
   await workbench.refreshAiStatus();
   assert.equal(workbench.snapshot().aiStatus.status, 'unknown');
 });
+
+test('a chat turn carries the investigation context: the draft, the kind and the latest summary', async () => {
+  const service = stubService();
+  const workbench = new InvestigationWorkbench({ osintService: service });
+  // The investigator types a number and investigates it; the draft and the
+  // detected kind stay on the table.
+  workbench.setDraft('+13184697461');
+  await workbench.investigate();
+  // Asking a follow-up sends the context beside the standing instruction, so
+  // the model knows what is being investigated.
+  await workbench.sendChat(
+    'Any social media or name connected to the number?',
+  );
+  const messages = service.calls.find((call) => call[0] === 'chat')[1];
+  const system = messages.find((message) => message.role === 'system').content;
+  assert.ok(system.includes('+13184697461'), 'the chat carries the draft');
+  assert.ok(system.includes('phone'), 'the chat carries the detected kind');
+  assert.ok(system.includes('summary text'), 'the chat carries the summary');
+  // The user's question is still the turn that follows.
+  assert.ok(
+    messages.some(
+      (message) =>
+        message.role === 'user' &&
+        message.content ===
+          'Any social media or name connected to the number?',
+    ),
+  );
+});
+
+test('the chat context caps the latest summary at CONTEXT_SUMMARY_CHARS', async () => {
+  // A summary longer than the cap: the first CONTEXT_SUMMARY_CHARS ride and
+  // the rest is cut, marked — the payload never carries it whole.
+  const marker = 'TAIL';
+  const long = `${'A'.repeat(2_000)}${marker}${'B'.repeat(500)}`;
+  const service = stubService({
+    summary: { ai: false, text: long, data: {} },
+  });
+  const workbench = new InvestigationWorkbench({ osintService: service });
+  workbench.setDraft('+13184697461');
+  await workbench.investigate();
+  await workbench.sendChat('what do we know?');
+  const messages = service.calls.find((call) => call[0] === 'chat')[1];
+  const system = messages.find((message) => message.role === 'system').content;
+  assert.ok(system.includes('A'.repeat(2_000)), 'the summary rides up to cap');
+  assert.ok(!system.includes(marker), 'the summary is capped, not whole');
+  assert.match(system, /… \(truncated\)/, 'the cap is marked');
+});
+
+test('a chat turn with no investigation yet carries just the standing instruction', async () => {
+  const service = stubService();
+  const workbench = new InvestigationWorkbench({ osintService: service });
+  await workbench.sendChat('hello');
+  const messages = service.calls.find((call) => call[0] === 'chat')[1];
+  const system = messages.find((message) => message.role === 'system').content;
+  assert.ok(!system.includes('Current investigation context'));
+});
