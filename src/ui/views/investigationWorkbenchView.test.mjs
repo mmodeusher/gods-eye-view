@@ -273,3 +273,27 @@ test('the workbench lead chips read at the standard and wrap, never clip', () =>
   assert.doesNotMatch(chip[1], /text-overflow: ellipsis/);
   assert.doesNotMatch(chip[1], /white-space: nowrap/);
 });
+
+test('the inner glass rule targets the class UiPanel renders, not a dead id', async (t) => {
+  const { stack } = mount(t);
+  await nextTick();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  // UiPanel renders the panel's inner with the class `${id}-inner` and no id
+  // (src/ui/kit/UiPanel.vue); the panel-header's parent is that inner.
+  const inner = panel.querySelector('.panel-header')?.parentElement;
+  assert.ok(inner, 'the panel has an inner');
+  assert.equal(inner.id, '', 'the inner carries no id — only its class');
+  assert.ok(
+    inner.classList.contains('investigation-workbench-panel-inner'),
+    'the inner wears the class the glass rule targets',
+  );
+  // The stylesheet's glass/scroll rule targets that class. The id form of the
+  // selector never matched the class-based inner, leaving the glass surface,
+  // the bounded height and the scroll as dead code.
+  const css = readFileSync(
+    new URL('../styles/investigation-workbench.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(css, /\.investigation-workbench-panel-inner \{/);
+  assert.doesNotMatch(css, /#investigation-workbench-panel-inner/);
+});
