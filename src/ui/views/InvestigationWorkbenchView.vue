@@ -145,7 +145,11 @@ function sendChat() {
             v-else-if="item.kind !== 'phone'"
             class="workbench-result__note"
           >
-            {{ t('Only phone lookups run offline today.') }}
+            {{
+              t(
+                'The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.',
+              )
+            }}
           </p>
           <div v-if="item.leads.length" class="workbench-result__leads">
             <UiChip
