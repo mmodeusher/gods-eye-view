@@ -5566,5 +5566,8 @@
   "{count} models": {
     "one": "{count} modell",
     "other": "{count} modeller"
-  }
+  },
+  "Select a case to run a lookup": "Välj ett ärende att söka i",
+  "Enter a phone number to lookup": "Ange ett telefonnummer att slå upp",
+  "No cases yet — create one to start investigating": "Inga ärenden ännu — skapa ett för att börja undersöka"
 }

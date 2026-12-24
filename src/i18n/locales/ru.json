@@ -5938,5 +5938,8 @@
     "few": "{count} модели",
     "many": "{count} моделей",
     "other": "{count} модели"
-  }
+  },
+  "Select a case to run a lookup": "Выберите дело, чтобы выполнить поиск",
+  "Enter a phone number to lookup": "Введите номер телефона для поиска",
+  "No cases yet — create one to start investigating": "Дел пока нет — создайте одно, чтобы начать расследование"
 }

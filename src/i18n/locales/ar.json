@@ -6310,5 +6310,8 @@
     "few": "{count} نماذج",
     "many": "{count} نموذجًا",
     "other": "{count} نموذج"
-  }
+  },
+  "Select a case to run a lookup": "حدّد قضية لإجراء بحث",
+  "Enter a phone number to lookup": "أدخل رقم الهاتف للبحث فيه",
+  "No cases yet — create one to start investigating": "لا توجد قضايا بعد — أنشئ واحدة لبدء التحري"
 }

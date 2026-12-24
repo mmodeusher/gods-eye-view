@@ -5380,5 +5380,8 @@
   "No OSINT hits for this case yet.": "该案件暂无 OSINT 命中结果。",
   "{count} models": {
     "other": "{count} 个模型"
-  }
+  },
+  "Select a case to run a lookup": "请选择一个案件以执行查询",
+  "Enter a phone number to lookup": "输入电话号码进行查询",
+  "No cases yet — create one to start investigating": "暂无案件——创建一个开始调查"
 }

@@ -5566,5 +5566,8 @@
   "{count} models": {
     "one": "{count} Modell",
     "other": "{count} Modelle"
-  }
+  },
+  "Select a case to run a lookup": "Wählen Sie einen Fall aus, um nachzuschlagen",
+  "Enter a phone number to lookup": "Geben Sie eine Telefonnummer zum Nachschlagen ein",
+  "No cases yet — create one to start investigating": "Noch keine Fälle — erstellen Sie einen, um eine Untersuchung zu beginnen"
 }

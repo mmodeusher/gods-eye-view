@@ -10,19 +10,24 @@ import { CaseManager } from './caseManager.js';
  * AnnotationEngine and persistent storage (localStorage).
  */
 export class AnnotationPersistence {
-  /** @type {CaseManager} */
-  #caseManager;
   /** @type {string} */
   #STORAGE_KEY = 'gev_osint_annotations';
   /** @type {Map<string, import('./types.js').OSINTAnnotationExtension>} */
   #persistentAnnotations = new Map();
 
   /**
-   * @param {CaseManager} caseManager
+   * @param {CaseManager} [caseManager]
    */
   constructor(caseManager) {
-    this.#caseManager = caseManager;
     this.#loadFromStorage();
+    // Membership cleanup: a deleted case removes its annotation rows instead
+    // of leaving them orphaned with a dangling caseId, and an annotation
+    // detached from a case loses its row. The constructor argument is the
+    // handle that registers the cleanup — it is not kept as a field (the old
+    // stored #caseManager was dead weight).
+    caseManager?.onMembershipChange?.((event) =>
+      this.#onMembershipChange(event),
+    );
   }
 
   /**
@@ -59,6 +64,29 @@ export class AnnotationPersistence {
    */
   getAll() {
     return this.#persistentAnnotations;
+  }
+
+  /**
+   * Mirrors a case-membership change from the CaseManager: a deleted case
+   * takes its annotation rows with it; an annotation detached from a case
+   * loses its row. Rows without a caseId are never touched.
+   * @param {{ type: string, caseId?: string, annotationId?: string }} event
+   */
+  #onMembershipChange(event) {
+    if (event?.type === 'caseDeleted') {
+      let changed = false;
+      for (const [id, extension] of this.#persistentAnnotations) {
+        if (extension.caseId === event.caseId) {
+          this.#persistentAnnotations.delete(id);
+          changed = true;
+        }
+      }
+      if (changed) this.#saveToStorage();
+    } else if (event?.type === 'annotationDetached') {
+      if (this.#persistentAnnotations.delete(event.annotationId)) {
+        this.#saveToStorage();
+      }
+    }
   }
 
   #saveToStorage() {
