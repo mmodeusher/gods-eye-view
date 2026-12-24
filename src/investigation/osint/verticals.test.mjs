@@ -8,11 +8,12 @@ import { resolveMediaOSINT } from './media.js';
 import { resolveCorrelationOSINT } from './correlate.js';
 
 // ── Stub honesty ─────────────────────────────────────────────────────────────
-// The four pure stubs must report "not yet implemented" and nothing else:
-// no invented findings, no fabricated lookups, no half-real fields.
+// The remaining pure stubs must report "not yet implemented" and nothing
+// else: no invented findings, no fabricated lookups, no half-real fields.
+// (Email and username left this list in Phase 4: they ship real
+// offline-first analysis now, pinned below.)
 
 const STUBS = [
-  ['email', resolveEmailOSINT('someone@example.com'), 'email'],
   ['username', resolveUsernameOSINT('@casey_dev'), 'username'],
   ['media', resolveMediaOSINT('IMG_1234.JPG'), 'media'],
   ['correlation', resolveCorrelationOSINT('who was at the warehouse'), 'correlation'],
@@ -37,6 +38,172 @@ for (const [name, result, type] of STUBS) {
     assert.ok(!Number.isNaN(Date.parse(result.timestamp)));
   });
 }
+
+// ── Email vertical: offline-first analysis (Phase 4) ────────────────────────
+// The email vertical ships real deterministic analysis from bundled data.
+// These pins hold it to honesty: provider/role detection tables, structural
+// facts for unknown domains, hint-only network steps, and no network.
+
+/** Provider detection table: [address, provider, category]. */
+const PROVIDER_CASES = [
+  ['john@gmail.com', 'Google (Gmail)', 'free'],
+  ['JOHN.DOE@GMAIL.COM', 'Google (Gmail)', 'free'],
+  ['john.doe@googlemail.com', 'Google (Gmail)', 'free'],
+  ['jane@outlook.com', 'Microsoft (Outlook.com)', 'free'],
+  ['jane@hotmail.com', 'Microsoft (Hotmail)', 'free'],
+  ['jane@live.com', 'Microsoft (Microsoft Account)', 'free'],
+  ['jane@msn.com', 'Microsoft (Microsoft Account)', 'free'],
+  ['jane@yahoo.com', 'Yahoo (Yahoo Mail)', 'free'],
+  ['jane@ymail.com', 'Yahoo (Yahoo Mail)', 'free'],
+  ['jane@rocketmail.com', 'Yahoo (Yahoo Mail)', 'free'],
+  ['jane@icloud.com', 'Apple (iCloud Mail)', 'free'],
+  ['jane@me.com', 'Apple (iCloud Mail)', 'free'],
+  ['jane@mac.com', 'Apple (iCloud Mail)', 'free'],
+  ['jane@proton.me', 'Proton (Proton Mail)', 'free'],
+  ['jane@protonmail.com', 'Proton (Proton Mail)', 'free'],
+  ['jane@pm.me', 'Proton (Proton Mail)', 'free'],
+  ['jane@aol.com', 'AOL (AOL Mail)', 'free'],
+  ['jane@mail.com', 'mail.com (mail.com)', 'free'],
+  ['jane@gmx.com', 'GMX (GMX Mail)', 'free'],
+  ['jane@gmx.net', 'GMX (GMX Mail)', 'free'],
+  ['jane@gmx.us', 'GMX (GMX Mail)', 'free'],
+  ['jane@fastmail.com', 'Fastmail (Fastmail)', 'paid'],
+  ['jane@yandex.com', 'Yandex (Yandex Mail)', 'free'],
+  ['jane@qq.com', 'Tencent (QQ Mail)', 'free'],
+  ['jane@163.com', 'NetEase (163 Mail)', 'free'],
+];
+
+test('the email vertical detects providers from bundled data', () => {
+  for (const [email, provider, category] of PROVIDER_CASES) {
+    const result = resolveEmailOSINT(email);
+    assert.equal(result.success, true, email);
+    assert.equal(result.type, 'email');
+    assert.equal(result.provider, provider, email);
+    assert.equal(result.providerCategory, category, email);
+    assert.equal(result.accountType, 'public-mailbox-provider', email);
+    assert.equal(result.disposableDomainHint, false, email);
+    assert.equal(result.isRoleAccount, false, email);
+    assert.equal(result.plusTagged, false, email);
+  }
+});
+
+test('an unknown domain stays structural: no provider, no ownership claim', () => {
+  const result = resolveEmailOSINT('casey@acme-corp.example');
+  assert.equal(result.success, true);
+  assert.equal(result.normalized, 'casey@acme-corp.example');
+  assert.equal(result.localPart, 'casey');
+  assert.equal(result.domain, 'acme-corp.example');
+  // Structural facts only — ownership is never guessed offline.
+  assert.equal(result.provider, null);
+  assert.equal(result.providerCategory, null);
+  assert.equal(result.accountType, 'custom-domain');
+  assert.equal(result.disposableDomainHint, false);
+  assert.match(result.note, /offline/i);
+  // Network steps stay hints, never performed.
+  assert.ok(Array.isArray(result.nextSteps));
+  assert.ok(result.nextSteps.length > 0);
+  for (const step of result.nextSteps) {
+    assert.match(step, /opt-in|not performed/i, step);
+  }
+});
+
+test('role-account local parts are detected', () => {
+  const roles = [
+    'info',
+    'admin',
+    'support',
+    'sales',
+    'contact',
+    'help',
+    'office',
+    'press',
+    'privacy',
+    'security',
+    'billing',
+    'noreply',
+    'no-reply',
+    'webmaster',
+    'postmaster',
+    'abuse',
+  ];
+  for (const local of roles) {
+    const result = resolveEmailOSINT(`${local}@example.com`);
+    assert.equal(result.success, true, local);
+    assert.equal(result.isRoleAccount, true, local);
+  }
+  const normal = resolveEmailOSINT('casey@example.com');
+  assert.equal(normal.isRoleAccount, false);
+});
+
+test('disposable-domain hints come only from the bundled list', () => {
+  const hinted = resolveEmailOSINT('casey@mailinator.com');
+  assert.equal(hinted.success, true);
+  assert.equal(hinted.disposableDomainHint, true);
+
+  const notHinted = resolveEmailOSINT('casey@gmail.com');
+  assert.equal(notHinted.disposableDomainHint, false);
+
+  // A miss proves nothing: an unlisted domain is simply not hinted, and the
+  // result never claims the address is *not* disposable.
+  const unknown = resolveEmailOSINT('casey@some-startup.dev');
+  assert.equal(unknown.disposableDomainHint, false);
+  assert.equal(unknown.notDisposable, undefined);
+});
+
+test('a +tag is an indicator, never an identity change', () => {
+  const result = resolveEmailOSINT('Casey+newsletter@Gmail.com');
+  assert.equal(result.success, true);
+  assert.equal(result.plusTagged, true);
+  // The tag survives normalization; the address is lowercased, not rewritten.
+  assert.equal(result.normalized, 'casey+newsletter@gmail.com');
+  assert.equal(result.localPart, 'casey+newsletter');
+  assert.ok(result.normalized.includes('+newsletter'));
+});
+
+test('structurally invalid addresses fail honestly', () => {
+  const invalid = [
+    '',
+    '   ',
+    'not-an-email',
+    'a@@example.com',
+    'a@b', // no dot
+    'a@b.c', // one-letter TLD
+    'casey@localhost', // single-label hostname fails by design
+    '.casey@example.com', // leading dot
+    'casey.@example.com', // trailing dot
+    'casey..doe@example.com', // doubled dot
+    'casey doe@example.com', // whitespace
+    'casey@exa mple.com', // whitespace in the domain
+    'casey@-example.com', // leading-hyphen label
+  ];
+  for (const input of invalid) {
+    const result = resolveEmailOSINT(input);
+    assert.equal(result.success, false, JSON.stringify(input));
+    assert.equal(result.type, 'email');
+    assert.ok(result.error, JSON.stringify(input));
+    // A failed parse fabricates nothing: no provider, no findings-shaped data.
+    assert.equal(result.provider, undefined, JSON.stringify(input));
+    assert.equal(result.accountType, undefined, JSON.stringify(input));
+    assert.ok(!Number.isNaN(Date.parse(result.timestamp)));
+  }
+});
+
+test('the email vertical never reaches the network', (t) => {
+  let fetchCalls = 0;
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetchCalls++;
+    throw new Error('the email vertical must not fetch');
+  };
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  resolveEmailOSINT('casey@gmail.com');
+  resolveEmailOSINT('casey@acme-corp.example');
+  resolveEmailOSINT('casey@mailinator.com');
+  resolveEmailOSINT('not-an-email');
+  assert.equal(fetchCalls, 0);
+});
 
 // ── Domain/IP structural validation (the trivially-local part) ─────────────
 
