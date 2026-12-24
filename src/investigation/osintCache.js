@@ -310,6 +310,14 @@ export class OSINTCache {
  * The TTL a lookup of this type should live for. Media analysis is the only
  * vertical with its own TTL today; every other lookup keeps the one-hour
  * default. Phase 4 of the OSINT buildout extends this map as verticals grow.
+ *
+ * Correlation keying (Phase 4): the resolver keys a correlation lookup
+ * `correlation:<input>[:<caseId>]` — the caseId rides the key so graphs
+ * correlated against different cases never collide. A cached
+ * case-integrated graph can lag the cases' live state until the TTL
+ * expires or `forceRefresh` is set; the graph itself is cheap to recompute
+ * over stored results, which is why it keeps the cheap default TTL rather
+ * than a longer one.
  * @param {string} type - Resolver lookup type
  * @returns {number} TTL in milliseconds
  */

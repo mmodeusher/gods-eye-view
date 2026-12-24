@@ -8,41 +8,50 @@ import { resolveMediaOSINT } from './media.js';
 import { resolveCorrelationOSINT } from './correlate.js';
 
 // ── Stub honesty ─────────────────────────────────────────────────────────────
-// The remaining pure stub must report "not yet implemented" and nothing
-// else: no invented findings, no fabricated lookups, no half-real fields.
-// (Email, username and the network vertical left this list in Phase 4:
-// they ship real offline-first analysis now, pinned below. Media left it
-// too — it ships the real EXIF pipeline for bytes input, and its
-// filename-only honesty is pinned just below. Correlation is the pure
-// stub that remains.)
+// Every vertical left the pure-stub list in Phase 4: email, username, the
+// network vertical and media (for bytes input) ship real offline-first
+// analysis, pinned below and in their own suites. Correlation shipped its
+// real engine too (osint/entityGraph.js) — the pin below holds it to the
+// hypothesis-engine contract: a graph with evidence, never a bare
+// "probably connected" claim. Media's filename-only honesty stays pinned
+// just below (the EXIF pipeline is real for bytes input).
 
-const STUBS = [
-  [
-    'correlation',
-    resolveCorrelationOSINT('who was at the warehouse'),
-    'correlation',
-  ],
-];
-
-for (const [name, result, type] of STUBS) {
-  test(`the ${name} stub is honest: not implemented, no invented data`, () => {
-    assert.equal(result.success, false);
-    assert.equal(result.stub, true);
-    assert.equal(result.type, type);
-    assert.equal(typeof result.error, 'string');
-    assert.match(result.error, /not yet implemented/i);
-    assert.match(result.error, /Phase 4/);
-    // Exactly the contract fields — anything else would be fabricated data.
-    assert.deepEqual(Object.keys(result).sort(), [
-      'error',
-      'stub',
-      'success',
-      'timestamp',
-      'type',
-    ]);
-    assert.ok(!Number.isNaN(Date.parse(result.timestamp)));
-  });
-}
+test('the correlation vertical is real, not a stub: a graph with evidence, never a bare claim', () => {
+  const result = resolveCorrelationOSINT(
+    'call 512-555-0123 or email casey@example.com',
+  );
+  assert.equal(result.success, true);
+  assert.equal(result.stub, undefined);
+  assert.equal(result.type, 'correlation');
+  // A real graph: entities as nodes, scored edges with evidence.
+  assert.ok(Array.isArray(result.graph.nodes));
+  assert.ok(Array.isArray(result.graph.edges));
+  assert.ok(Array.isArray(result.pivots));
+  assert.ok(Array.isArray(result.caseMatches));
+  assert.ok(result.graph.nodes.length > 0);
+  // Hypothesis-engine honesty: every edge carries evidence and confidence;
+  // the note never claims identity or account existence.
+  for (const edge of result.graph.edges) {
+    assert.ok(Array.isArray(edge.evidence) && edge.evidence.length > 0);
+    assert.ok(['high', 'medium', 'low'].includes(edge.confidence));
+    assert.equal(typeof edge.reason, 'string');
+  }
+  assert.match(result.note, /hypothesis engine/i);
+  assert.match(result.note, /never|no account existence/i);
+  const rendered = `${result.note}\n${result.pivots
+    .map((pivot) => pivot.reasons.join(' '))
+    .join('\n')}`.toLowerCase();
+  for (const banned of [
+    'is the same person',
+    'same identity',
+    'account found',
+    'account confirmed',
+    'identity confirmed',
+    'verified',
+  ]) {
+    assert.ok(!rendered.includes(banned), `invented claim leaked: ${banned}`);
+  }
+});
 
 test('the media vertical keeps filename-only honesty (the EXIF pipeline is pinned in media.test.mjs)', () => {
   const result = resolveMediaOSINT('IMG_1234.JPG');

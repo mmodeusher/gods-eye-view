@@ -112,15 +112,24 @@ test('media routing: filename-only input is an honest stub asking for bytes', as
   assert.ok(Array.isArray(result.nextSteps));
 });
 
-test('correlation routing reaches the honest Phase 4 stub', async (t) => {
+test('correlation routing builds a real graph over free text, honestly', async (t) => {
   const resolver = quietResolver(t);
   const result = await resolver.resolve({
     type: 'correlation',
     value: 'who was at the warehouse',
   });
-  assert.equal(result.success, false);
-  assert.equal(result.stub, true);
-  assert.match(result.error, /not yet implemented/i);
+  // Real analysis now (Phase 4): a graph over whatever the text holds.
+  // This text holds no correlatable identifiers, so the graph is honestly
+  // empty — never a fabricated connection.
+  assert.equal(result.success, true);
+  assert.equal(result.stub, undefined);
+  assert.equal(result.type, 'correlation');
+  assert.deepEqual(result.graph.nodes, []);
+  assert.deepEqual(result.graph.edges, []);
+  assert.deepEqual(result.pivots, []);
+  // No case backends injected: the case matches are honestly empty.
+  assert.deepEqual(result.caseMatches, []);
+  assert.match(result.note, /hypothesis engine/i);
 });
 
 test('domain routing reports real structural validation, opt-in network off', async (t) => {

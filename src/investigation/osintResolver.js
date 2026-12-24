@@ -65,7 +65,8 @@ export class OSINTResolver {
     // analysis (Phase 4); the network vertical's RDAP/DNS enrichment is
     // opt-in (decision §8 Q6). Media ships the local EXIF pipeline for
     // bytes input (filename-only references stay honest stubs);
-    // correlation is the remaining honest Phase 4 stub.
+    // correlation ships the deterministic entity-correlation engine
+    // (Phase 4 — osint/entityGraph.js).
     this._handlers.set('email', this._resolveEmail.bind(this));
     this._handlers.set('username', this._resolveUsername.bind(this));
     this._handlers.set('domain', this._resolveDomainOrIp.bind(this));
@@ -346,13 +347,19 @@ export class OSINTResolver {
 
   /**
    * Resolve free-text entity correlation through the correlation vertical
-   * (Phase 4 stub).
+   * (Phase 4 — real deterministic engine). The injected case backends ride
+   * `context.caseStores` so the graph can correlate against the cases'
+   * stored annotations; absent backends mean honestly empty case matches.
    * @param {Object} params - Lookup parameters
    * @returns {Promise<OSINTLookupResult>}
    * @private
    */
   _resolveCorrelation(params) {
-    const data = resolveCorrelationOSINT(params.value);
+    const data = resolveCorrelationOSINT(params.value, {
+      ...(params.context?.caseStores
+        ? { caseStores: params.context.caseStores }
+        : {}),
+    });
     return { ...data, type: params.type };
   }
 
