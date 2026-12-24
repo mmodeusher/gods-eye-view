@@ -5383,5 +5383,8 @@
   },
   "Select a case to run a lookup": "請選擇一個案件以執行查詢",
   "Enter a phone number to lookup": "輸入電話號碼進行查詢",
-  "No cases yet — create one to start investigating": "暫無案件——創建一個開始調查"
+  "No cases yet — create one to start investigating": "暫無案件——創建一個開始調查",
+  "Confirm": "確認",
+  "Case name": "案件名稱",
+  "Delete case \"{name}\"?": "刪除案件“{name}”？"
 }

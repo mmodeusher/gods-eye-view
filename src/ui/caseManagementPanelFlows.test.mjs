@@ -2,8 +2,9 @@
 // audit's A-list fixes: a created case is active so the create→lookup flow
 // works (G1), the hint line follows the case states, the list guides an
 // empty state (UX-6), rows are keyboard-operable with Delete on every row
-// (UX-4/UX-5), the AI section keys its hit by case (G3), and deleting a
-// case cleans up its annotations (G5).
+// (UX-4/UX-5), the AI section keys its hit by case (G3), deleting a case
+// cleans up its annotations (G5), and the kit UiDialog replaces the browser
+// prompt()/confirm() for case naming and delete confirmation (A10/UX-3).
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,20 +14,6 @@ import { AnnotationPersistence } from '../investigation/annotationPersistence.js
 import { CaseManagementPanel } from './caseManagementPanel.js';
 
 /** A Map-backed localStorage is not needed here; happy-dom provides one. */
-
-/** Swaps a global (prompt/confirm) for one test, restoring it after. */
-function stubGlobal(t, name, value) {
-  const had = Object.getOwnPropertyDescriptor(globalThis, name);
-  Object.defineProperty(globalThis, name, {
-    value,
-    configurable: true,
-    writable: true,
-  });
-  t.after(() => {
-    if (had) Object.defineProperty(globalThis, name, had);
-    else delete globalThis[name];
-  });
-}
 
 /**
  * Mounts the panel into a fresh host, as src/app/tools.js builds it: the
@@ -75,16 +62,33 @@ function stubService(t, { hit } = {}) {
   };
 }
 
-test('creating a case activates it, so the lookup gate passes', async (t) => {
-  stubGlobal(t, 'prompt', () => 'Fresh case');
+test('New Case opens the kit dialog; confirming creates and activates it', async (t) => {
   const osint = stubService(t);
   const { panel, cm } = mountPanel(t, { osintService: osint });
 
   document.querySelector('.create-case-btn').click();
+  const input = panel._dialogHost.querySelector('.case-name-input');
+  assert.ok(input, 'the New Case dialog opened with its name input');
+  assert.ok(
+    panel._dialogHost.querySelector('.case-dialog-confirm'),
+    'the dialog drew its Confirm action',
+  );
+  assert.ok(
+    panel._dialogHost.querySelector('.case-dialog-cancel'),
+    'the dialog drew its Cancel action',
+  );
+
+  input.value = 'Fresh case';
+  panel._dialogHost.querySelector('.case-dialog-confirm').click();
 
   assert.equal(cm.listCases().length, 1, 'the case was created');
   const caseId = cm.getActiveCaseId();
   assert.ok(caseId, 'the created case is the active case');
+  assert.equal(
+    panel._dialogHost.querySelector('.case-name-input'),
+    null,
+    'the dialog closed after confirming',
+  );
 
   panel._phoneInput.value = '214-555-1234';
   await panel._handlePhoneLookup(panel._phoneInput);
@@ -95,6 +99,25 @@ test('creating a case activates it, so the lookup gate passes', async (t) => {
     panel._phoneStatus.textContent,
     translate('Please create or select a case first.'),
     'the gate no longer blocks the flow',
+  );
+});
+
+test('cancelling the New Case dialog creates nothing', (t) => {
+  const { panel, cm } = mountPanel(t);
+
+  document.querySelector('.create-case-btn').click();
+  assert.ok(
+    panel._dialogHost.querySelector('.case-name-input'),
+    'the dialog opened',
+  );
+
+  panel._dialogHost.querySelector('.case-dialog-cancel').click();
+
+  assert.equal(cm.listCases().length, 0, 'cancelling created no case');
+  assert.equal(
+    panel._dialogHost.querySelector('.case-name-input'),
+    null,
+    'the dialog closed',
   );
 });
 
@@ -249,7 +272,6 @@ test("summarize uses the active case's own hit, not another case's", async (t) =
 });
 
 test('deleting a case drops its in-session lookup result', async (t) => {
-  stubGlobal(t, 'confirm', () => true);
   const osint = stubService(t);
   const { panel, cm } = mountPanel(t, { osintService: osint });
 
@@ -259,6 +281,11 @@ test('deleting a case drops its in-session lookup result', async (t) => {
   assert.ok(panel._lastPhoneResultByCase.get(caseA.id));
 
   panel._listContainer.querySelector('.case-item .delete-case-btn').click();
+  assert.ok(
+    panel._dialogHost.querySelector('.case-dialog-confirm'),
+    'the delete-confirm dialog opened',
+  );
+  panel._dialogHost.querySelector('.case-dialog-confirm').click();
 
   assert.equal(cm.getCase(caseA.id), undefined, 'the case is deleted');
   assert.equal(cm.getActiveCaseId(), null, 'the selection cleared with it');
@@ -275,7 +302,6 @@ test('deleting a case drops its in-session lookup result', async (t) => {
 });
 
 test('deleting a case through the panel cleans up its annotations', (t) => {
-  stubGlobal(t, 'confirm', () => true);
   const cm = new CaseManager();
   const ap = new AnnotationPersistence(cm);
   const osint = stubService(t);
@@ -290,6 +316,7 @@ test('deleting a case through the panel cleans up its annotations', (t) => {
   });
 
   panel._listContainer.querySelector('.case-item .delete-case-btn').click();
+  panel._dialogHost.querySelector('.case-dialog-confirm').click();
 
   assert.equal(cm.getCase(c.id), undefined);
   assert.equal(

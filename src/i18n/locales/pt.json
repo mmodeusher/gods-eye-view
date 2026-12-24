@@ -5755,5 +5755,8 @@
   },
   "Select a case to run a lookup": "Selecione um caso para executar uma pesquisa",
   "Enter a phone number to lookup": "Introduza um número de telefone para pesquisar",
-  "No cases yet — create one to start investigating": "Ainda não há casos — crie um para começar a investigar"
+  "No cases yet — create one to start investigating": "Ainda não há casos — crie um para começar a investigar",
+  "Confirm": "Confirmar",
+  "Case name": "Nome do caso",
+  "Delete case \"{name}\"?": "Excluir o caso \"{name}\"?"
 }

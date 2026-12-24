@@ -5569,5 +5569,8 @@
   },
   "Select a case to run a lookup": "Välj ett ärende att söka i",
   "Enter a phone number to lookup": "Ange ett telefonnummer att slå upp",
-  "No cases yet — create one to start investigating": "Inga ärenden ännu — skapa ett för att börja undersöka"
+  "No cases yet — create one to start investigating": "Inga ärenden ännu — skapa ett för att börja undersöka",
+  "Confirm": "Bekräfta",
+  "Case name": "Ärendenamn",
+  "Delete case \"{name}\"?": "Ta bort ärendet ”{name}”?"
 }
