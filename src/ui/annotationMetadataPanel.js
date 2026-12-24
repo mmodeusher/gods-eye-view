@@ -31,7 +31,6 @@ export class AnnotationMetadataPanel {
     this._container = null;
     this._form = null;
     this._currentAnnotationId = null;
-    this._currentPhoneOSINT = null;
 
     this._createElements();
   }
@@ -115,8 +114,12 @@ export class AnnotationMetadataPanel {
       content,
     );
 
-    // OSINT results section (phone number lookup results)
+    // OSINT results section (phone number lookup results). The section is
+    // part of the content; _createOSINTResultsSection has already pointed
+    // _osintResultsContainer at its inner results div — reassigning it to
+    // the section here would make setOSINTResults wipe the section's header.
     const osintSection = this._createOSINTResultsSection();
+    content.appendChild(osintSection);
 
     inner.appendChild(header);
     inner.appendChild(content);
@@ -124,7 +127,6 @@ export class AnnotationMetadataPanel {
     this._panel.appendChild(inner);
 
     this._kvContainer = kvContainer;
-    this._osintResultsContainer = osintSection;
     this._collapseBtn = header.querySelector('.panel-collapse-btn');
     // The panel root draws the state the panel chrome presents, synchronously
     // — the store-driven panels do this through vPanelState — so the toggle's
@@ -194,8 +196,6 @@ export class AnnotationMetadataPanel {
    * @param {import('../../investigation/osintService.js').PhoneOSINTResult|null} osintData
    */
   setOSINTResults(osintData) {
-    this._currentPhoneOSINT = osintData;
-
     if (!this._osintResultsContainer) return;
 
     if (!osintData || !osintData.success) {
@@ -364,22 +364,6 @@ export class AnnotationMetadataPanel {
     this._container = container;
     this._container.appendChild(this._panel);
 
-    // DIAGNOSTIC: Verify data-panel-id attribute exists for PanelChrome binding
-    console.log('[AnnotationMetadataPanel] Mounted panel:', {
-      id: this._panel.id,
-      hasDataPanelIdAttr: this._panel.hasAttribute('data-panel-id'),
-      datasetPanelId: this._panel.dataset.panelId,
-      collapseBtnTarget: this._collapseBtn?.dataset.collapseTarget,
-      buttonsFound: document.querySelectorAll(
-        '.panel-collapse-btn[data-collapse-target="annotation-metadata-panel"]',
-      ).length,
-      chromeAvailable: Boolean(this._chrome),
-      panelClassName: this._panel.className,
-      innerClassExists: Boolean(
-        this._panel.querySelector('.annotation-metadata-panel-inner'),
-      ),
-    });
-
     // Trigger PanelChrome to discover the new collapse button
     this._chrome?.refresh();
   }
@@ -455,7 +439,6 @@ export class AnnotationMetadataPanel {
   }
 
   destroy() {
-    this._unsubscribe?.();
     this._panel.remove();
     this._lifetime.destroy();
   }

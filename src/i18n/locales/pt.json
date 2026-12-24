@@ -5752,5 +5752,8 @@
     "one": "{count} modelo",
     "many": "{count} de modelos",
     "other": "{count} modelos"
-  }
+  },
+  "Select a case to run a lookup": "Selecione um caso para executar uma pesquisa",
+  "Enter a phone number to lookup": "Introduza um número de telefone para pesquisar",
+  "No cases yet — create one to start investigating": "Ainda não há casos — crie um para começar a investigar"
 }

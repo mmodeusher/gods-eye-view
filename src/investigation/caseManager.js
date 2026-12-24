@@ -13,6 +13,8 @@ export class CaseManager {
   #activeCaseId = null;
   /** @type {Set<Function>} */
   #listeners = new Set();
+  /** @type {Set<Function>} */
+  #membershipListeners = new Set();
   /** @type {string} */
   #STORAGE_KEY = 'gev_osint_cases';
 
@@ -39,6 +41,10 @@ export class CaseManager {
     };
 
     this.#cases.set(id, newCase);
+    // A new case becomes the active case: the create→lookup flow works
+    // without a second click on the case row, and the selection is stored
+    // with the case.
+    this.#activeCaseId = id;
     this.#saveToStorage();
     this.#notify();
     return newCase;
@@ -74,6 +80,9 @@ export class CaseManager {
       }
       this.#saveToStorage();
       this.#notify();
+      // Collaborators (AnnotationPersistence) clean up the case's data once
+      // the case state has settled.
+      this.#emitMembership({ type: 'caseDeleted', caseId: id });
     }
   }
 
@@ -106,6 +115,13 @@ export class CaseManager {
         c.updatedAt = Date.now();
         this.#saveToStorage();
         this.#notify();
+        // The annotation is no longer a member of the case: collaborators
+        // drop their case-scoped row for it too.
+        this.#emitMembership({
+          type: 'annotationDetached',
+          caseId,
+          annotationId,
+        });
       }
     }
   }
@@ -117,6 +133,9 @@ export class CaseManager {
   setActiveCase(id) {
     if (this.#activeCaseId !== id) {
       this.#activeCaseId = id;
+      // The selection is part of the stored state, so a reload restores it
+      // instead of falling back to whatever was last saved with a case.
+      this.#saveToStorage();
       this.#notify();
     }
   }
@@ -127,6 +146,21 @@ export class CaseManager {
    */
   getActiveCaseId() {
     return this.#activeCaseId;
+  }
+
+  /**
+   * Registers a listener notified when case↔annotation membership changes, so
+   * collaborators can keep their own stores in sync: AnnotationPersistence
+   * uses it so a deleted case does not orphan its annotation rows. The
+   * listener receives `{ type: 'caseDeleted', caseId }` when a case is
+   * deleted and `{ type: 'annotationDetached', caseId, annotationId }` when
+   * an annotation is removed from a case.
+   * @param {Function} listener
+   * @returns {Function} unsubscribe function
+   */
+  onMembershipChange(listener) {
+    this.#membershipListeners.add(listener);
+    return () => this.#membershipListeners.delete(listener);
   }
 
   /**
@@ -158,6 +192,16 @@ export class CaseManager {
     }
   }
 
+  #emitMembership(event) {
+    for (const listener of this.#membershipListeners) {
+      try {
+        listener(event);
+      } catch (e) {
+        console.error('[CaseManager] Membership listener failed:', e);
+      }
+    }
+  }
+
   #saveToStorage() {
     try {
       const data = JSON.stringify({
@@ -178,6 +222,11 @@ export class CaseManager {
       const parsed = JSON.parse(data);
       this.#cases = new Map(parsed.cases);
       this.#activeCaseId = parsed.activeCaseId || null;
+      // A stored selection whose case is gone (deleted before this build
+      // learned to clear it, or hand-edited storage) is not a selection.
+      if (this.#activeCaseId && !this.#cases.has(this.#activeCaseId)) {
+        this.#activeCaseId = null;
+      }
     } catch (e) {
       console.error('[CaseManager] Failed to load from localStorage:', e);
       this.#cases = new Map();

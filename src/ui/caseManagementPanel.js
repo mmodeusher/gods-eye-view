@@ -24,9 +24,17 @@ export class CaseManagementPanel {
     this.osintService = osintService || null;
     this._listContainer = null;
     this._lifetime = new UiLifetime();
-    // The most recent phone lookup result, for the AI section's summarize
-    // and lead suggestions; case annotations back it up when none ran.
-    this._lastPhoneResult = null;
+    // The most recent phone lookup result per case, for the AI section's
+    // summarize and lead suggestions; keyed by case so one case's hit is
+    // never summarized as another's. Case annotations back it up when none
+    // ran in this session.
+    this._lastPhoneResultByCase = new Map();
+    // Whether the phone status line shows a lookup outcome rather than the
+    // section hint; a case switch drops the outcome, so the line never shows
+    // another case's result.
+    this._phoneStatusIsResult = false;
+    // The active case the list last drew, to notice a switch.
+    this._renderedActiveCaseId = null;
 
     this._createElements();
   }
@@ -258,16 +266,6 @@ export class CaseManagementPanel {
     this._phoneStatus = status;
     this._lookupBtn = inputRow.querySelector('.phone-osint-lookup-btn');
 
-    console.log('[CaseManagementPanel] Phone OSINT section created:', {
-      hasPhoneInput: Boolean(this._phoneInput),
-      hasPhoneStatus: Boolean(this._phoneStatus),
-      hasLookupBtn: Boolean(this._lookupBtn),
-      inputType: this._phoneInput?.type,
-      inputPlaceholder: this._phoneInput?.placeholder,
-      sectionVisible: section.offsetParent !== null,
-      sectionHeight: section.offsetHeight,
-    });
-
     return section;
   }
 
@@ -277,22 +275,15 @@ export class CaseManagementPanel {
    * @private
    */
   async _handlePhoneLookup(input) {
-    console.log('[CaseManagementPanel] _handlePhoneLookup called');
-    console.log('[CaseManagementPanel] this.osintService:', this.osintService);
-    console.log('[CaseManagementPanel] this.caseManager:', this.caseManager);
-
     const phoneNumber = input.value.trim();
-    console.log('[CaseManagementPanel] Phone number entered:', phoneNumber);
 
     if (!phoneNumber) {
-      console.warn('[CaseManagementPanel] Empty phone number');
       this._phoneStatus.textContent = t('Please enter a phone number.');
       this._phoneStatus.style.color = '#ff6b6b';
       return;
     }
 
     if (!this.osintService) {
-      console.error('[CaseManagementPanel] osintService is null/undefined!');
       this._phoneStatus.textContent = t('OSINT service not available.');
       this._phoneStatus.style.color = '#ff6b6b';
       return;
@@ -300,10 +291,8 @@ export class CaseManagementPanel {
 
     // Get active case ID
     const activeCaseId = this.caseManager.getActiveCaseId();
-    console.log('[CaseManagementPanel] Active case ID:', activeCaseId);
 
     if (!activeCaseId) {
-      console.warn('[CaseManagementPanel] No active case ID');
       this._phoneStatus.textContent = t(
         'Please create or select a case first.',
       );
@@ -316,25 +305,19 @@ export class CaseManagementPanel {
     this._lookupBtn.disabled = true;
     this._phoneStatus.textContent = t('Looking up phone number...');
     this._phoneStatus.style.color = '#8ab4c0';
+    // From here the line belongs to this lookup, not the section hint.
+    this._phoneStatusIsResult = true;
 
     try {
-      console.log(
-        '[CaseManagementPanel] Calling osintService.lookupPhoneNumber with:',
-        phoneNumber,
-        activeCaseId,
-      );
       const result = await this.osintService.lookupPhoneNumber(phoneNumber, {
         caseId: activeCaseId,
         saveToCase: true,
       });
-      console.log(
-        '[CaseManagementPanel] osintService.lookupPhoneNumber result:',
-        result,
-      );
 
       if (result.success) {
-        // The AI section summarizes this result (or the case's stored hits).
-        this._lastPhoneResult = result;
+        // The AI section summarizes this result (or the case's stored hits);
+        // it is keyed by the case that ran the lookup.
+        this._lastPhoneResultByCase.set(activeCaseId, result);
         let statusMsg = `Found: ${result.parsed?.national || phoneNumber}`;
 
         if (result.geolocation) {
@@ -347,16 +330,12 @@ export class CaseManagementPanel {
           statusMsg += ' (Premium Rate)';
         }
 
-        console.log('[CaseManagementPanel] Lookup successful:', statusMsg);
         this._phoneStatus.textContent = statusMsg;
         this._phoneStatus.style.color = '#4ade80';
 
         // Emit event for DETAILS panel to refresh OSINT data
         window.dispatchEvent(
           new CustomEvent('osint:phone-lookup-complete', { detail: result }),
-        );
-        console.log(
-          '[CaseManagementPanel] Dispatched osint:phone-lookup-complete event',
         );
 
         // Also dispatch case update event to refresh case list
@@ -468,7 +447,8 @@ export class CaseManagementPanel {
    * @private
    */
   async _latestCaseHit(caseId) {
-    if (this._lastPhoneResult) return this._lastPhoneResult;
+    const session = this._lastPhoneResultByCase.get(caseId);
+    if (session) return session;
     try {
       const annotations = await this.osintService.getPhoneOSINTForCase(caseId);
       const latest = annotations?.[annotations.length - 1];
@@ -587,22 +567,6 @@ export class CaseManagementPanel {
   mount(container) {
     container.appendChild(this._panel);
 
-    // DIAGNOSTIC: Verify data-panel-id attribute exists for PanelChrome binding
-    console.log('[CaseManagementPanel] Mounted panel:', {
-      id: this._panel.id,
-      hasDataPanelIdAttr: this._panel.hasAttribute('data-panel-id'),
-      datasetPanelId: this._panel.dataset.panelId,
-      collapseBtnTarget: this._collapseBtn?.dataset.collapseTarget,
-      buttonsFound: document.querySelectorAll(
-        '.panel-collapse-btn[data-collapse-target="case-management-panel"]',
-      ).length,
-      chromeAvailable: Boolean(this._panelChrome),
-      panelClassName: this._panel.className,
-      innerClassExists: Boolean(
-        this._panel.querySelector('.case-management-panel-inner'),
-      ),
-    });
-
     // Tell PanelChrome to discover the new collapse button so disclosure works.
     this._panelChrome?.refresh();
 
@@ -612,36 +576,92 @@ export class CaseManagementPanel {
   }
 
   _render(cases, activeCaseId) {
+    // A deleted case's in-session lookup result is not summarized again.
+    for (const caseId of this._lastPhoneResultByCase.keys()) {
+      if (!cases.some((c) => c.id === caseId)) {
+        this._lastPhoneResultByCase.delete(caseId);
+      }
+    }
+    // Switching cases drops a previous case's status ("Found: …"), so the
+    // line never shows another case's result.
+    if (activeCaseId !== this._renderedActiveCaseId) {
+      this._renderedActiveCaseId = activeCaseId;
+      this._phoneStatusIsResult = false;
+    }
+    this._refreshPhoneHint(cases, activeCaseId);
+
     this._listContainer.innerHTML = '';
+    if (!cases.length) {
+      const empty = document.createElement('div');
+      empty.className = 'case-list-empty';
+      empty.style.padding = '4px 0';
+      empty.style.fontSize = '11px';
+      empty.style.fontStyle = 'italic';
+      empty.style.color = '#8ab4c0';
+      empty.textContent = t('No cases yet — create one to start investigating');
+      this._listContainer.appendChild(empty);
+      return;
+    }
     for (const c of cases) {
       const item = document.createElement('div');
       item.className = 'case-item';
       if (c.id === activeCaseId) item.classList.add('active');
-      item.textContent = c.name;
-      item.style.cursor = 'pointer';
       item.style.padding = '4px 8px';
       item.style.borderRadius = '4px';
       item.style.display = 'flex';
       item.style.justifyContent = 'space-between';
       item.style.alignItems = 'center';
+      item.style.gap = '6px';
       if (c.id === activeCaseId) {
         item.style.backgroundColor = '#397080';
       }
-      // Add click handler to show case details
-      item.addEventListener('click', () => {
+
+      item.style.cursor = 'pointer';
+      const chooseCase = () => {
         this.onCaseSelected(c);
         // Dispatch event to show case details panel
         window.dispatchEvent(new CustomEvent('case:selected', { detail: c }));
 
         // Also populate phone number input field when case is selected
         this._populatePhoneNumber(c);
-      });
+      };
+      // A click anywhere on the row selects the case; the row's controls
+      // stop propagation so they do not select twice.
+      item.addEventListener('click', chooseCase);
 
-      // Add delete button for active case
-      if (c.id === activeCaseId) {
-        // The kit's button, rendered into the row after its name; its click
-        // still stops propagation, and the confirm/delete flow is unchanged.
-        render(
+      // One fragment for the row's two kit buttons: the select control — a
+      // real button, so Enter and Space activate it and its accessible name
+      // is the case name; the active row is marked with aria-current — and
+      // the Delete button, on every row, not just the active one (its click
+      // stops propagation, and the confirm/delete flow is unchanged). A
+      // render() per button would replace the last one.
+      render(
+        h(
+          Fragment,
+          null,
+          h(
+            UiButton,
+            {
+              class: 'case-item-select',
+              style: {
+                flex: '1',
+                minWidth: '0',
+                textAlign: 'left',
+                padding: '0',
+                border: 'none',
+                background: 'none',
+                color: 'inherit',
+                font: 'inherit',
+                cursor: 'pointer',
+              },
+              'aria-current': c.id === activeCaseId ? 'true' : undefined,
+              onClick: (e) => {
+                e.stopPropagation(); // The row would otherwise select twice
+                chooseCase();
+              },
+            },
+            () => c.name,
+          ),
           h(
             UiButton,
             {
@@ -667,12 +687,34 @@ export class CaseManagementPanel {
             },
             () => t('Delete'),
           ),
-          item,
-        );
-      }
+        ),
+        item,
+      );
 
       this._listContainer.appendChild(item);
     }
+  }
+
+  /**
+   * The phone section's hint line, off the "create first" copy once a case
+   * exists: it only rewrites the line while the line still shows a hint,
+   * never a lookup result or error.
+   * @param {import('../../investigation/caseManager.js').Case[]} cases
+   * @param {string | null} activeCaseId
+   * @private
+   */
+  _refreshPhoneHint(cases, activeCaseId) {
+    if (!this._phoneStatus || this._phoneStatusIsResult) return;
+    if (!cases.length) {
+      this._phoneStatus.textContent = t(
+        'Create a case first, then enter a phone number to lookup',
+      );
+    } else if (activeCaseId) {
+      this._phoneStatus.textContent = t('Enter a phone number to lookup');
+    } else {
+      this._phoneStatus.textContent = t('Select a case to run a lookup');
+    }
+    this._phoneStatus.style.color = '#8ab4c0';
   }
 
   /**

@@ -5380,5 +5380,8 @@
   "No OSINT hits for this case yet.": "該案件暫無 OSINT 命中結果。",
   "{count} models": {
     "other": "{count} 個模型"
-  }
+  },
+  "Select a case to run a lookup": "請選擇一個案件以執行查詢",
+  "Enter a phone number to lookup": "輸入電話號碼進行查詢",
+  "No cases yet — create one to start investigating": "暫無案件——創建一個開始調查"
 }
