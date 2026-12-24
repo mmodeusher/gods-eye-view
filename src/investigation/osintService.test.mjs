@@ -737,6 +737,62 @@ test('service phone case matching without backends is honestly empty', async (t)
   );
 });
 
+test("correlateWithCase resolves the case's annotations through the real stores", async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const caseManager = new CaseManager();
+  const annotationPersistence = new AnnotationPersistence(caseManager);
+  const service = new OSINTService({
+    resolver: stubResolver({
+      success: true,
+      type: 'phone',
+      parsed: {
+        isValid: true,
+        e164: '+15125550123',
+        national: '(512) 555-0123',
+      },
+      geolocation: { areaCode: '512', city: 'Austin', state: 'TX' },
+      carrier: { type: 'mobile' },
+    }),
+    caseManager,
+    annotationPersistence,
+  });
+
+  const testCase = caseManager.createCase('Correlation case');
+  const store = (annotationId, phoneNumber, geolocation) => {
+    annotationPersistence.persist(annotationId, {
+      caseId: testCase.id,
+      source: 'osint',
+      metadata: { type: 'phone_osint', phoneNumber, geolocation },
+      isPersistent: true,
+    });
+    caseManager.addAnnotationToCase(testCase.id, annotationId);
+  };
+  // Same state and city as the number's area: both must correlate.
+  store('ann-loc', '(212) 555-0100', { city: 'Austin', state: 'TX' });
+  // A different state: it must not correlate.
+  store('ann-other', '(305) 555-0100', { city: 'Miami', state: 'FL' });
+
+  const result = await service.correlateWithCase('512-555-0123', testCase.id);
+  assert.equal(result.success, true);
+  assert.ok(
+    result.correlations.some(
+      (c) => c.type === 'state_match' && c.annotationId === 'ann-loc',
+    ),
+    "the matching annotation's state correlates",
+  );
+  assert.ok(
+    result.correlations.some(
+      (c) => c.type === 'city_match' && c.annotationId === 'ann-loc',
+    ),
+    "the matching annotation's city correlates",
+  );
+  assert.ok(
+    !result.correlations.some((c) => c.annotationId === 'ann-other'),
+    'a different-state annotation does not correlate',
+  );
+});
+
 test('investigate withAi falls back to grounded phone templates when the model is absent', async (t) => {
   fakeStorage(t);
   silenceConsole(t);
