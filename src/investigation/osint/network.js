@@ -1,30 +1,47 @@
 /**
- * Domain/IP Vertical — Phase 4 stub with honest structural validation.
+ * Domain/IP Vertical — real structural analysis plus an opt-in network
+ * adapter.
  *
- * The facade contract exists end-to-end: the resolver routes `domain` and
- * `ip` lookups (and URLs, whose host is a domain) here, and
- * `osintService.investigate()` renders whatever this returns.
+ * Phase 4 of the OSINT buildout plan (plans/osint-ai-buildout.md §3.3d)
+ * replaces the Phase 2 stub with the real module: structural validation of
+ * domains, IPv4 and IPv6 (addressing classes, RFC 1918, loopback,
+ * link-local, multicast, IPv6 unique-local — deterministic facts computed
+ * from the addressing standards themselves), hostname decomposition against
+ * the bundled public-suffix table (`osint/data/publicSuffixes.js`), and —
+ * only when the user has opted in — RDAP / DNS-over-HTTPS lookups through
+ * `osint/networkAdapter.js` (user decision §8 Q6).
  *
- * This phase ships the one part of the vertical that is trivially local —
- * structural validation of domains, IPv4 and IPv6, including the private/
- * reserved-range facts computed from the addressing standards themselves
- * (RFC 1918, loopback, link-local, multicast, IPv6 unique-local). Those are
- * deterministic facts about the input, not lookups, so they are reported as
- * findings. Everything else is honestly deferred to Phase 4 of the OSINT
- * buildout plan (plans/osint-ai-buildout.md §3.3d): datacenter/cable
- * infrastructure proximity, hostname decomposition against a bundled public
- * suffix list, and the opt-in WHOIS/DNS adapter the user decision addendum
- * (§8 Q6) sanctions.
+ * Honesty rules this module holds itself to:
+ * - The opt-in switch gates ALL network calls. With it off, results are
+ *   purely local and say so plainly; nothing here phones home by default.
+ * - Network-sourced findings are labelled by source (rdap/doh) and kept
+ *   apart from local structural facts in the result data.
+ * - Offline degradation is graceful: a fetch failure marks the call
+ *   "unavailable offline" and the local parts still render.
+ * - Rate-limit discipline: calls are awaited sequentially (no bursts) and
+ *   at most one call per lookup type is made per lookup.
+ * - RDAP/DNS data is lead material, never proof; nothing is inferred from
+ *   a miss.
  *
  * @module osint/network
  */
 
 import { detectInputKind } from './osintInputKind.js';
+import { decomposeDomain } from './data/publicSuffixes.js';
+import { createNetworkAdapter } from './networkAdapter.js';
 
-const STUB_NOTE =
-  'Structural validation only — infrastructure enrichment (datacenter and ' +
-  'cable proximity, public-suffix decomposition) and the opt-in WHOIS/DNS ' +
-  'adapter land in Phase 4 of the OSINT buildout.';
+/** The honest scope note when the opt-in switch is off. */
+const NETWORK_DISABLED_NOTE =
+  'Local analysis only — network lookups (RDAP / DNS-over-HTTPS) are ' +
+  'disabled. The opt-in switch is osintService.configureNetwork(' +
+  '{ enabled: true }) (user decision, plans/osint-ai-buildout.md §8 Q6); ' +
+  'nothing here reaches the network until it is turned on.';
+
+/** The honest scope note when the opt-in switch is on. */
+const NETWORK_ENABLED_NOTE =
+  'Local structural analysis plus opt-in network lookups (RDAP / ' +
+  'DNS-over-HTTPS), each labelled by source. Network data is lead ' +
+  'material, never proof; a miss proves nothing.';
 
 // ── IPv4 structural facts ────────────────────────────────────────────────────
 
@@ -133,30 +150,74 @@ function domainStructural(value) {
   };
 }
 
+// ── Opt-in network enrichment ────────────────────────────────────────────────
+
+/**
+ * Run the opt-in network lookups for a validated target, sequentially (no
+ * bursts): a domain gets one RDAP call and one DNS-over-HTTPS call; an IP
+ * gets one RDAP call. Each call is labelled by source and carries an
+ * "unavailable offline" note on transport failure — the local parts of the
+ * result render regardless.
+ *
+ * @param {'domain' | 'ip'} kind
+ * @param {string} target - Validated domain or IP (case-folded)
+ * @param {Object} network - `{ enabled: true, fetchImpl? }` from the service
+ * @returns {Promise<Array<object>>} One normalised call result per lookup
+ */
+async function networkCallsFor(kind, target, network) {
+  const adapter = createNetworkAdapter({
+    ...(typeof network.fetchImpl === 'function'
+      ? { fetchImpl: network.fetchImpl }
+      : {}),
+  });
+  const calls = [];
+  if (kind === 'domain') {
+    // Sequential awaits: one call per lookup type, no bursts.
+    calls.push(await adapter.rdapDomain(target));
+    calls.push(await adapter.dohA(target));
+  } else {
+    calls.push(await adapter.rdapIp(target));
+  }
+  return calls.map((call) => ({
+    ...call,
+    note: call.ok
+      ? null
+      : call.offline
+        ? 'unavailable offline'
+        : (call.error ?? 'lookup failed'),
+  }));
+}
+
 // ── Public surface ───────────────────────────────────────────────────────────
 
 /**
  * Resolve a domain, IP address or URL through the domain/IP vertical.
  *
- * Returns deterministic structural facts when the input parses (this phase's
- * honest, trivially-local work) and always flags itself as a stub: no
- * infrastructure, registration or network data is produced until Phase 4.
+ * Returns deterministic structural facts and (for domains) bundled
+ * public-suffix decomposition. When — and only when — the caller reports
+ * the opt-in network switch is on, RDAP / DNS-over-HTTPS lookups are
+ * attached, labelled by source; offline failures degrade gracefully and
+ * never suppress the local parts.
  *
  * @param {string} value - Domain, IPv4/IPv6 address or http(s) URL
- * @returns {{
+ * @param {Object} [options]
+ * @param {Object} [options.network] - Opt-in switch state from the service:
+ *   `{ enabled: boolean, fetchImpl?: Function }`. Absent means disabled.
+ * @returns {Promise<{
  *   success: boolean,
  *   type: 'domain' | 'ip',
  *   kind?: 'domain' | 'ipv4' | 'ipv6',
  *   input: string,
- *   stub: true,
  *   structural?: object,
+ *   decomposition?: object,
+ *   network?: { enabled: boolean, calls?: object[] },
  *   inputWasUrl?: boolean,
  *   note?: string,
  *   error?: string,
  *   timestamp: string
- * }}
+ * }>}
  */
-export function resolveDomainOrIpOSINT(value) {
+export async function resolveDomainOrIpOSINT(value, options = {}) {
   const input = String(value ?? '').trim();
   const timestamp = new Date().toISOString();
   if (!input) {
@@ -164,7 +225,7 @@ export function resolveDomainOrIpOSINT(value) {
       success: false,
       type: 'domain',
       input,
-      stub: true,
+      network: { enabled: options.network?.enabled === true },
       error: 'No domain or IP address provided.',
       timestamp,
     };
@@ -183,61 +244,89 @@ export function resolveDomainOrIpOSINT(value) {
     }
   }
 
+  const networkEnabled = options.network?.enabled === true;
+  const urlFlag = inputWasUrl ? { inputWasUrl } : {};
+
   const octets = parseIpv4(target);
   if (octets) {
-    return {
+    const result = {
       success: true,
       type: 'ip',
       kind: 'ipv4',
       input,
-      stub: true,
       structural: ipv4Structural(octets),
-      ...(inputWasUrl ? { inputWasUrl } : {}),
-      note: STUB_NOTE,
+      ...urlFlag,
+      network: { enabled: networkEnabled },
+      note: networkEnabled ? NETWORK_ENABLED_NOTE : NETWORK_DISABLED_NOTE,
       timestamp,
     };
+    if (networkEnabled) {
+      result.network.calls = await networkCallsFor(
+        'ip',
+        target,
+        options.network,
+      );
+    }
+    return result;
   }
 
   if (detectInputKind(target) === 'ip') {
     // IPv6 (or an IPv4 shape the octet parse rejected): report what is known.
     const structural = ipv6Structural(target);
     if (structural) {
-      return {
+      const result = {
         success: true,
         type: 'ip',
         kind: 'ipv6',
         input,
-        stub: true,
         structural,
-        ...(inputWasUrl ? { inputWasUrl } : {}),
-        note: STUB_NOTE,
+        ...urlFlag,
+        network: { enabled: networkEnabled },
+        note: networkEnabled ? NETWORK_ENABLED_NOTE : NETWORK_DISABLED_NOTE,
         timestamp,
       };
+      if (networkEnabled) {
+        result.network.calls = await networkCallsFor(
+          'ip',
+          target,
+          options.network,
+        );
+      }
+      return result;
     }
   }
 
   const structural = domainStructural(target);
   if (structural) {
-    return {
+    const result = {
       success: true,
       type: 'domain',
       kind: 'domain',
       input,
-      stub: true,
       structural,
-      ...(inputWasUrl ? { inputWasUrl } : {}),
-      note: STUB_NOTE,
+      decomposition: decomposeDomain(target),
+      ...urlFlag,
+      network: { enabled: networkEnabled },
+      note: networkEnabled ? NETWORK_ENABLED_NOTE : NETWORK_DISABLED_NOTE,
       timestamp,
     };
+    if (networkEnabled) {
+      result.network.calls = await networkCallsFor(
+        'domain',
+        target.toLowerCase(),
+        options.network,
+      );
+    }
+    return result;
   }
 
   return {
     success: false,
     type: inputWasUrl ? 'domain' : kind === 'ip' ? 'ip' : 'domain',
     input,
-    stub: true,
+    network: { enabled: networkEnabled },
     error: `Could not parse ${inputWasUrl ? 'the URL host' : 'the value'} as a domain, IPv4 or IPv6 address.`,
-    ...(inputWasUrl ? { inputWasUrl } : {}),
+    ...urlFlag,
     timestamp,
   };
 }

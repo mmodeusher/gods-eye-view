@@ -16,7 +16,11 @@ import { resolveCorrelationOSINT } from './correlate.js';
 
 const STUBS = [
   ['media', resolveMediaOSINT('IMG_1234.JPG'), 'media'],
-  ['correlation', resolveCorrelationOSINT('who was at the warehouse'), 'correlation'],
+  [
+    'correlation',
+    resolveCorrelationOSINT('who was at the warehouse'),
+    'correlation',
+  ],
 ];
 
 for (const [name, result, type] of STUBS) {
@@ -240,7 +244,10 @@ test('platform templates are built from the bundled data and labelled unverified
   assert.equal(byId.x.url, 'https://x.com/casey_dev');
   assert.equal(byId.reddit.url, 'https://www.reddit.com/user/casey_dev');
   assert.equal(byId.telegram.url, 'https://t.me/casey_dev');
-  assert.equal(byId.hackernews.url, 'https://news.ycombinator.com/user?id=casey_dev');
+  assert.equal(
+    byId.hackernews.url,
+    'https://news.ycombinator.com/user?id=casey_dev',
+  );
   assert.equal(byId.dockerhub.url, 'https://hub.docker.com/u/casey_dev');
   assert.equal(byId.wordpress.url, 'https://casey_dev.wordpress.com');
 
@@ -341,16 +348,23 @@ test('the username vertical never reaches the network', (t) => {
   assert.equal(fetchCalls, 0);
 });
 
-// ── Domain/IP structural validation (the trivially-local part) ─────────────
+// ── Domain/IP vertical: real structural analysis (Phase 4) ──────────────────
+// The network vertical ships real local analysis now: addressing-standard
+// classes and bundled public-suffix decomposition. RDAP/DNS enrichment is
+// opt-in (network.test.mjs pins that); with the switch off the result is
+// purely local and says so.
 
-test('a bare domain is structurally validated and flagged as a stub', () => {
-  const result = resolveDomainOrIpOSINT('example.com');
+test('a bare domain is structurally validated, with no stub flag', async () => {
+  const result = await resolveDomainOrIpOSINT('example.com');
   assert.equal(result.success, true);
   assert.equal(result.kind, 'domain');
-  assert.equal(result.stub, true);
+  // Real analysis, not a stub — but no network claims either.
+  assert.equal(result.stub, undefined);
   assert.deepEqual(result.structural.labels, ['example', 'com']);
   assert.equal(result.structural.labelCount, 2);
-  assert.match(result.note, /Phase 4/);
+  assert.equal(result.network.enabled, false);
+  assert.equal(result.network.calls, undefined);
+  assert.match(result.note, /network lookups.*disabled/i);
   // Structural facts only — no infrastructure or registration data invented.
   assert.deepEqual(Object.keys(result.structural).sort(), [
     'isPrivate',
@@ -358,15 +372,21 @@ test('a bare domain is structurally validated and flagged as a stub', () => {
     'labelCount',
     'labels',
   ]);
+  // Bundled public-suffix decomposition, honest when the suffix is unknown.
+  assert.equal(result.decomposition.suffix, 'com');
+  assert.equal(result.decomposition.registrableDomain, 'example.com');
 });
 
-test('a multi-label domain counts every label', () => {
-  const result = resolveDomainOrIpOSINT('sub.domain.example.co.uk');
+test('a multi-label domain counts every label and decomposes', async () => {
+  const result = await resolveDomainOrIpOSINT('sub.domain.example.co.uk');
   assert.equal(result.kind, 'domain');
   assert.equal(result.structural.labelCount, 5);
+  assert.equal(result.decomposition.suffix, 'co.uk');
+  assert.equal(result.decomposition.registrableDomain, 'example.co.uk');
+  assert.equal(result.decomposition.subdomain, 'sub.domain');
 });
 
-test('IPv4 addresses carry their addressing-standard class', () => {
+test('IPv4 addresses carry their addressing-standard class', async () => {
   const cases = [
     ['8.8.8.8', 'public', false],
     ['192.168.1.1', 'private', true],
@@ -381,7 +401,7 @@ test('IPv4 addresses carry their addressing-standard class', () => {
     ['0.0.0.0', 'this-network', false],
   ];
   for (const [input, addressClass, isPrivate] of cases) {
-    const result = resolveDomainOrIpOSINT(input);
+    const result = await resolveDomainOrIpOSINT(input);
     assert.equal(result.success, true, `${input} should parse`);
     assert.equal(result.kind, 'ipv4', input);
     assert.equal(result.structural.addressClass, addressClass, input);
@@ -389,20 +409,16 @@ test('IPv4 addresses carry their addressing-standard class', () => {
   }
 });
 
-test('IPv6 addresses carry their addressing-standard class', () => {
+test('IPv6 addresses carry their addressing-standard class', async () => {
   const cases = [
     ['::1', 'loopback', true],
     ['2001:db8::1', 'global', false],
     ['fd12:3456::1', 'unique-local', true],
     ['fe80::1', 'link-local', true],
-    [
-      'fe80:0000:0000:0000:0000:0000:0000:0001',
-      'link-local',
-      true,
-    ],
+    ['fe80:0000:0000:0000:0000:0000:0000:0001', 'link-local', true],
   ];
   for (const [input, addressClass, isPrivate] of cases) {
-    const result = resolveDomainOrIpOSINT(input);
+    const result = await resolveDomainOrIpOSINT(input);
     assert.equal(result.success, true, `${input} should parse`);
     assert.equal(result.kind, 'ipv6', input);
     assert.equal(result.structural.addressClass, addressClass, input);
@@ -410,37 +426,38 @@ test('IPv6 addresses carry their addressing-standard class', () => {
   }
 });
 
-test('a URL is validated through its host and marked as a URL input', () => {
-  const domain = resolveDomainOrIpOSINT('https://example.com/path?q=1');
+test('a URL is validated through its host and marked as a URL input', async () => {
+  const domain = await resolveDomainOrIpOSINT('https://example.com/path?q=1');
   assert.equal(domain.success, true);
   assert.equal(domain.inputWasUrl, true);
   assert.equal(domain.kind, 'domain');
   assert.deepEqual(domain.structural.labels, ['example', 'com']);
 
-  const ip = resolveDomainOrIpOSINT('http://192.168.1.1:8080/x');
+  const ip = await resolveDomainOrIpOSINT('http://192.168.1.1:8080/x');
   assert.equal(ip.success, true);
   assert.equal(ip.inputWasUrl, true);
   assert.equal(ip.kind, 'ipv4');
   assert.equal(ip.structural.addressClass, 'private');
 });
 
-test('unparseable network input fails honestly', () => {
+test('unparseable network input fails honestly', async () => {
   for (const input of ['', 'not a domain!!!', 'localhost']) {
-    const result = resolveDomainOrIpOSINT(input);
+    const result = await resolveDomainOrIpOSINT(input);
     assert.equal(result.success, false, input);
-    assert.equal(result.stub, true, input);
     assert.ok(result.error, input);
     assert.equal(result.structural, undefined, input);
   }
 });
 
-test('the network stub never invents infrastructure or registration data', () => {
-  const result = resolveDomainOrIpOSINT('example.com');
+test('the network vertical never invents infrastructure or registration data', async () => {
+  const result = await resolveDomainOrIpOSINT('example.com');
   const allowed = new Set([
+    'decomposition',
     'error',
     'input',
     'inputWasUrl',
     'kind',
+    'network',
     'note',
     'stub',
     'structural',
@@ -454,4 +471,7 @@ test('the network stub never invents infrastructure or registration data', () =>
   for (const banned of ['infrastructure', 'cables', 'whois', 'dns', 'asn']) {
     assert.equal(result[banned], undefined, banned);
   }
+  // With the opt-in switch off, no network call is even represented.
+  assert.equal(result.network.enabled, false);
+  assert.equal(result.network.calls, undefined);
 });
