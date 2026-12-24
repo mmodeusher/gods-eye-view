@@ -321,26 +321,32 @@ test('investigate routes every detected kind to its vertical handler', async (t)
   }
 });
 
-test('stubbed verticals report honestly through investigate', async (t) => {
+test('the correlation vertical reports honestly through investigate (no fabricated claims)', async (t) => {
   fakeStorage(t);
   silenceConsole(t);
   const service = createDefaultOSINTService();
-  // Correlation is the remaining pure stub.
-  const result = await service.investigate('who was at the warehouse');
+  // Correlation shipped its real engine in Phase 4: free text routes to
+  // the correlation handler and comes back as a graph with evidence.
+  const result = await service.investigate('call 512-555-0123 or email casey@example.com');
   assert.equal(result.kind, 'text');
-  assert.equal(result.success, false);
-  assert.equal(result.stub, true);
-  // Honest stubs fabricate nothing: no findings, no invented fields.
-  assert.deepEqual(result.findings, []);
-  assert.match(result.note, /not yet implemented/i);
+  assert.equal(result.handler, 'correlation');
+  assert.equal(result.success, true);
+  assert.equal(result.stub, false);
+  assert.ok(result.findings.length > 0);
+  assert.match(result.note, /hypothesis engine/i);
+  // No fabricated network or identity claims in the rendered result.
+  const rendered = `${result.note}\n${result.findings
+    .map((finding) => `${finding.label}: ${finding.value}`)
+    .join('\n')}`.toLowerCase();
   for (const banned of [
-    'geolocation',
-    'carrier',
-    'platforms',
-    'connections',
-    'summary',
+    'is the same person',
+    'same identity',
+    'account found',
+    'account confirmed',
+    'identity confirmed',
+    'verified',
   ]) {
-    assert.equal(result[banned], undefined, banned);
+    assert.ok(!rendered.includes(banned), `invented claim leaked: ${banned}`);
   }
 
   // Media: a filename-only reference stays an honest stub — the EXIF

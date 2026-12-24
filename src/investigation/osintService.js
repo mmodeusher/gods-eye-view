@@ -28,6 +28,7 @@ import {
 import { createAiStatus } from './osint/ai/aiStatus.js';
 import { createOsintAi } from './osint/ai/osintAi.js';
 import { detectInputKind, handlerForKind } from './osint/osintInputKind.js';
+import { buildEntityGraph as buildEntityGraphEngine } from './osint/entityGraph.js';
 
 /**
  * Flatten a successful lookup result into the findings the workbench
@@ -157,6 +158,32 @@ function describeFindings(kind, lookup) {
     }
     if (lookup.locationInsight) {
       push('Location insight', lookup.locationInsight);
+    }
+  } else if (kind === 'text') {
+    // The correlation vertical: entities, scored edges, ranked pivots and
+    // case matches — every fact the deterministic engine actually produced.
+    const graph = lookup.graph;
+    push(
+      'Correlatable entities',
+      Array.isArray(graph?.nodes) ? graph.nodes.length : 0,
+    );
+    push(
+      'Correlation edges',
+      Array.isArray(graph?.edges) ? graph.edges.length : 0,
+    );
+    push(
+      'Ranked pivots',
+      Array.isArray(lookup.pivots) ? lookup.pivots.length : 0,
+    );
+    push(
+      'Case matches',
+      Array.isArray(lookup.caseMatches) ? lookup.caseMatches.length : 0,
+    );
+    for (const pivot of (lookup.pivots ?? []).slice(0, 3)) {
+      push(
+        'Pivot',
+        `${pivot.label} (${pivot.kind}) — ${pivot.reasons.join('; ')}`,
+      );
     }
   }
   return findings;
@@ -535,6 +562,35 @@ export class OSINTService {
   }
 
   /**
+   * Build the deterministic entity-correlation graph over a set of raw
+   * vertical lookup results (the correlation engine,
+   * `osint/entityGraph.js`): extracted entities as nodes, scored
+   * correlations as edges (each with its evidence), ranked pivots, and —
+   * when the case backends are injected — matches against the cases'
+   * stored annotations. Offline-first and deterministic: the same inputs
+   * always produce the same graph, and correlation is a hypothesis engine
+   * (never identity or account-existence claims).
+   * @param {Object[]} results - Raw vertical lookup results
+   * @param {Object} [options]
+   * @param {string} [options.caseId] - Correlate against this case only
+   * @returns {{ nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }}
+   */
+  buildEntityGraph(results, options = {}) {
+    return buildEntityGraphEngine(results, {
+      caseStores:
+        this.caseManager && this.annotationPersistence
+          ? {
+              caseManager: this.caseManager,
+              annotationPersistence: this.annotationPersistence,
+            }
+          : null,
+      ...(typeof options.caseId === 'string' && options.caseId.trim()
+        ? { caseId: options.caseId.trim() }
+        : {}),
+    });
+  }
+
+  /**
    * Classify an investigator input into a known kind (deterministic floor,
    * model refinement when one answers).
    * @param {unknown} input
@@ -679,6 +735,22 @@ export class OSINTService {
       context.network = {
         enabled: true,
         ...(this._aiFetchImpl ? { fetchImpl: this._aiFetchImpl } : {}),
+      };
+    }
+
+    // The correlation vertical reads the cases' stored annotations through
+    // the injected backends (the Phase-3 discipline) — but only when a
+    // case is named and the backends exist. Without them the engine's case
+    // matches are honestly empty, and the cache key carries no caseId.
+    if (
+      handler === 'correlation' &&
+      options.caseId &&
+      this.caseManager &&
+      this.annotationPersistence
+    ) {
+      context.caseStores = {
+        caseManager: this.caseManager,
+        annotationPersistence: this.annotationPersistence,
       };
     }
 
