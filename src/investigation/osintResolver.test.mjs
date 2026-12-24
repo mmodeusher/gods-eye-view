@@ -46,16 +46,19 @@ test('an unregistered type fails honestly', async (t) => {
 
 // ── Routing per kind ─────────────────────────────────────────────────────────
 
-test('email routing reaches the honest Phase 4 stub', async (t) => {
+test('email routing reaches the offline-first email vertical', async (t) => {
   const resolver = quietResolver(t);
   const result = await resolver.resolve({
     type: 'email',
     value: 'someone@example.com',
   });
-  assert.equal(result.success, false);
+  assert.equal(result.success, true);
   assert.equal(result.type, 'email');
-  assert.equal(result.stub, true);
-  assert.match(result.error, /not yet implemented/i);
+  // Real analysis, not a stub: no stub flag, no fabricated data.
+  assert.equal(result.stub, undefined);
+  assert.equal(result.provider, null);
+  assert.equal(result.accountType, 'custom-domain');
+  assert.match(result.note, /offline/i);
 });
 
 test('username routing reaches the honest Phase 4 stub', async (t) => {
@@ -138,11 +141,31 @@ test('a successful lookup is cached and served from cache with its TTL', async (
   assert.deepEqual(second.structural, first.structural);
 });
 
-test('failed stub lookups are never cached', async (t) => {
+test('failed lookups are never cached', async (t) => {
   const resolver = quietResolver(t);
-  await resolver.resolve({ type: 'email', value: 'someone@example.com' });
+  await resolver.resolve({ type: 'email', value: 'not-an-email' });
   // NB: OSINTCache.has() yields undefined (not false) for a missing key.
-  assert.ok(!resolver.cache.has('email:someone@example.com'));
+  assert.ok(!resolver.cache.has('email:not-an-email'));
+});
+
+test('a successful email lookup is cached and served from cache', async (t) => {
+  const resolver = quietResolver(t);
+  const first = await resolver.resolve({
+    type: 'email',
+    value: 'casey@gmail.com',
+  });
+  assert.equal(first.source, undefined);
+
+  const entry = resolver.cache._cache.get('email:casey@gmail.com');
+  assert.ok(entry, 'the email result was not cached');
+  assert.equal(entry.ttl, CACHE_TTL.DEFAULT_MS);
+
+  const second = await resolver.resolve({
+    type: 'email',
+    value: 'casey@gmail.com',
+  });
+  assert.equal(second.source, 'cache');
+  assert.equal(second.normalized, first.normalized);
 });
 
 test('a cached result survives a force context change', async (t) => {

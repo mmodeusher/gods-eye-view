@@ -328,7 +328,6 @@ test('stubbed verticals report honestly through investigate', async (t) => {
   silenceConsole(t);
   const service = createDefaultOSINTService();
   const stubbedKinds = [
-    ['someone@example.com', 'email'],
     ['@casey_dev', 'username'],
     ['IMG_1234.JPG', 'media'],
     ['who was at the warehouse', 'text'],
@@ -351,6 +350,51 @@ test('stubbed verticals report honestly through investigate', async (t) => {
       assert.equal(result[banned], undefined, `${input}: ${banned}`);
     }
   }
+});
+
+test('investigate reports email findings from bundled data, no network claims', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const result = await service.investigate('casey.reads@gmail.com');
+  assert.equal(result.kind, 'email');
+  assert.equal(result.handler, 'email');
+  assert.equal(result.success, true);
+  assert.equal(result.stub, false);
+  const facts = Object.fromEntries(
+    result.findings.map((finding) => [finding.label, finding.value]),
+  );
+  assert.equal(facts['Email'], 'casey.reads@gmail.com');
+  assert.equal(facts['Provider'], 'Google (Gmail)');
+  assert.equal(facts['Account type'], 'Public mailbox provider');
+  // Role/disposable/plus findings only appear when the data says so.
+  assert.equal(facts['Role mailbox'], undefined);
+  assert.equal(facts['Disposable-domain hint'], undefined);
+  // No fabricated network claims: the note states what was NOT performed.
+  assert.match(result.note, /never automatic|not performed/i);
+  const rendered = `${result.note}\n${result.findings
+    .map((finding) => `${finding.label}: ${finding.value}`)
+    .join('\n')}`.toLowerCase();
+  for (const banned of ['delivered', 'breached', 'mailbox confirmed', 'mx record checked']) {
+    assert.ok(!rendered.includes(banned), `invented claim leaked: ${banned}`);
+  }
+});
+
+test('investigate reports an unknown email domain as structural only', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const result = await service.investigate('casey@acme-corp.example');
+  assert.equal(result.kind, 'email');
+  assert.equal(result.success, true);
+  const facts = Object.fromEntries(
+    result.findings.map((finding) => [finding.label, finding.value]),
+  );
+  assert.equal(facts['Provider'], undefined);
+  assert.equal(
+    facts['Account type'],
+    'Custom domain (ownership unknown offline)',
+  );
 });
 
 test('investigate reports domain/IP structural findings and keeps the stub flag', async (t) => {

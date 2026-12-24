@@ -58,6 +58,33 @@ function describeFindings(kind, lookup) {
     );
     if (lookup.tollFree) push('Toll-free', true);
     if (lookup.premiumRate) push('Premium-rate', true);
+  } else if (kind === 'email') {
+    push('Email', lookup.normalized);
+    push('Provider', lookup.provider);
+    push(
+      'Account type',
+      lookup.accountType === 'public-mailbox-provider'
+        ? 'Public mailbox provider'
+        : 'Custom domain (ownership unknown offline)',
+    );
+    if (lookup.isRoleAccount) {
+      push(
+        'Role mailbox',
+        `The local part "${lookup.localPart}" is a role-account convention — a shared mailbox, not necessarily a person`,
+      );
+    }
+    if (lookup.disposableDomainHint) {
+      push(
+        'Disposable-domain hint',
+        'The domain matches the bundled disposable-domain list (a hint, not a verdict)',
+      );
+    }
+    if (lookup.plusTagged) {
+      push(
+        'Plus-tagged',
+        'The local part carries a "+" tag — an indicator, not an identity change',
+      );
+    }
   } else if (kind === 'domain' || kind === 'ip' || kind === 'url') {
     push('Structure', lookup.kind);
     const structural = lookup.structural;
@@ -346,7 +373,7 @@ export class OSINTService {
   }
 
   /**
-   * Look up an email address (email vertical — Phase 4 stub).
+   * Look up an email address (email vertical — offline-first analysis).
    * @param {string} email
    * @param {Object} [options] - Same options as {@link investigate}
    * @returns {Promise<InvestigationResult>}
