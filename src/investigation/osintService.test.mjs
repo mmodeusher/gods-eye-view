@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  OSINTService,
-  createDefaultOSINTService,
-} from './osintService.js';
+import { OSINTService, createDefaultOSINTService } from './osintService.js';
 import { CaseManager } from './caseManager.js';
 import { AnnotationPersistence } from './annotationPersistence.js';
 import { DEFAULT_MODEL } from './osint/ai/localModelClient.js';
@@ -290,7 +287,8 @@ test('investigate detects kind and routes phone to the phone handler', async (t)
   assert.deepEqual(result.leads, []);
   assert.ok(
     result.findings.some(
-      (finding) => finding.label === 'Number' && finding.value === '+15125550123',
+      (finding) =>
+        finding.label === 'Number' && finding.value === '+15125550123',
     ),
   );
   assert.ok(!Number.isNaN(Date.parse(result.timestamp)));
@@ -374,7 +372,12 @@ test('investigate reports email findings from bundled data, no network claims', 
   const rendered = `${result.note}\n${result.findings
     .map((finding) => `${finding.label}: ${finding.value}`)
     .join('\n')}`.toLowerCase();
-  for (const banned of ['delivered', 'breached', 'mailbox confirmed', 'mx record checked']) {
+  for (const banned of [
+    'delivered',
+    'breached',
+    'mailbox confirmed',
+    'mx record checked',
+  ]) {
     assert.ok(!rendered.includes(banned), `invented claim leaked: ${banned}`);
   }
 });
@@ -428,29 +431,142 @@ test('investigate reports username platform templates without existence claims',
   }
 });
 
-test('investigate reports domain/IP structural findings and keeps the stub flag', async (t) => {
+test('investigate reports domain/IP structural findings with the opt-in switch off', async (t) => {
   fakeStorage(t);
   silenceConsole(t);
   const service = createDefaultOSINTService();
   const result = await service.investigate('192.168.1.1');
   assert.equal(result.kind, 'ip');
   assert.equal(result.success, true);
-  // Structural validation is real, but the vertical is still a Phase 4 stub.
-  assert.equal(result.stub, true);
+  // Real structural analysis — no stub flag, no network claims.
+  assert.equal(result.stub, false);
   const facts = Object.fromEntries(
     result.findings.map((finding) => [finding.label, finding.value]),
   );
   assert.equal(facts['Structure'], 'ipv4');
   assert.equal(facts['Address class'], 'private');
   assert.equal(facts['Private'], true);
-  assert.match(result.note, /Phase 4/);
+  // The honest note says network lookups are disabled, and no network
+  // finding is rendered.
+  assert.match(result.note, /network lookups.*disabled/i);
+  assert.equal(facts['Network lookups (opt-in)'], undefined);
+  assert.equal(facts['RDAP lookup'], undefined);
+});
+
+test('configureNetwork persists the opt-in choice and a new service reads it back', (t) => {
+  const data = fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  // OFF by default — the honest resting state.
+  assert.deepEqual(service.getNetworkStatus(), { enabled: false });
+
+  const enabled = service.configureNetwork({ enabled: true });
+  assert.deepEqual(enabled, { enabled: true });
+  assert.deepEqual(JSON.parse(data.get('gev_osint_network')), {
+    enabled: true,
+  });
+
+  // A service built after the opt-in starts from it.
+  const reopened = createDefaultOSINTService();
+  assert.deepEqual(reopened.getNetworkStatus(), { enabled: true });
+
+  // Turning it off again is symmetric.
+  assert.deepEqual(reopened.configureNetwork({ enabled: false }), {
+    enabled: false,
+  });
+  assert.deepEqual(JSON.parse(data.get('gev_osint_network')), {
+    enabled: false,
+  });
+});
+
+test('an opted-in domain investigation labels network-sourced findings by source', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const calls = [];
+  const service = new OSINTService({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      if (url.startsWith('https://rdap.org/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            handle: 'EXAMPLE-1234',
+            ldhName: 'example.com',
+            events: [
+              {
+                eventAction: 'registration',
+                eventDate: '1995-08-14T04:00:00Z',
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          Status: 0,
+          Answer: [
+            { name: 'example.com', type: 1, TTL: 300, data: '93.184.216.34' },
+          ],
+        }),
+      };
+    },
+  });
+  service.configureNetwork({ enabled: true });
+  const result = await service.investigate('example.com');
+  assert.equal(result.success, true);
+  assert.equal(result.stub, false);
+  // One RDAP + one DNS-over-HTTPS call, sequential — no bursts.
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /^https:\/\/rdap\.org\/domain\/example\.com$/);
+  assert.match(
+    calls[1],
+    /^https:\/\/dns\.google\/resolve\?name=example\.com&type=A$/,
+  );
+  const facts = Object.fromEntries(
+    result.findings.map((finding) => [finding.label, finding.value]),
+  );
+  // Local facts and network-sourced facts are both present, labelled.
+  assert.equal(facts['Structure'], 'domain');
+  assert.equal(facts['Public suffix'], 'com');
+  assert.equal(facts['Registrable domain'], 'example.com');
+  assert.match(facts['Network lookups (opt-in)'], /2\/2 succeeded/);
+  assert.match(facts['RDAP lookup'], /handle EXAMPLE-1234, 1 event/);
+  assert.equal(facts['DNS-over-HTTPS lookup'], '1 A record(s)');
+});
+
+test('an opted-in investigation degrades gracefully when the network is unreachable', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = new OSINTService({
+    fetchImpl: async () => {
+      throw new Error('Failed to fetch');
+    },
+  });
+  service.configureNetwork({ enabled: true });
+  const result = await service.investigate('example.com');
+  // The local parts still render.
+  assert.equal(result.success, true);
+  const facts = Object.fromEntries(
+    result.findings.map((finding) => [finding.label, finding.value]),
+  );
+  assert.equal(facts['Structure'], 'domain');
+  assert.match(facts['Network lookups (opt-in)'], /0\/2 succeeded/);
+  assert.equal(facts['RDAP lookup'], 'unavailable offline');
+  assert.equal(facts['DNS-over-HTTPS lookup'], 'unavailable offline');
 });
 
 test('investigate counts cacheHits only for results served from cache', async (t) => {
   fakeStorage(t);
   silenceConsole(t);
   const cached = new OSINTService({
-    resolver: recordingResolver({ success: true, type: 'domain', source: 'cache' }),
+    resolver: recordingResolver({
+      success: true,
+      type: 'domain',
+      source: 'cache',
+    }),
   });
   await cached.investigate('example.com');
   let stats = cached.getStats();
@@ -591,9 +707,7 @@ test('service phone case matching uses the injected case backends', async (t) =>
   assert.deepEqual(none, []);
 
   // Across cases: ranked by best score, unrelated case omitted.
-  const ranked = await service.findPhoneMatchesAcrossCases(
-    '+1 (512) 555-0123',
-  );
+  const ranked = await service.findPhoneMatchesAcrossCases('+1 (512) 555-0123');
   assert.deepEqual(
     ranked.map((entry) => entry.caseId),
     [exactCase.id, partialCase.id],
@@ -606,8 +720,14 @@ test('service phone case matching without backends is honestly empty', async (t)
   fakeStorage(t);
   silenceConsole(t);
   const service = createDefaultOSINTService();
-  assert.deepEqual(await service.findPhoneMatchesInCase('+15125550123', 'x'), []);
-  assert.deepEqual(await service.findPhoneMatchesAcrossCases('+15125550123'), []);
+  assert.deepEqual(
+    await service.findPhoneMatchesInCase('+15125550123', 'x'),
+    [],
+  );
+  assert.deepEqual(
+    await service.findPhoneMatchesAcrossCases('+15125550123'),
+    [],
+  );
 });
 
 test('investigate withAi falls back to grounded phone templates when the model is absent', async (t) => {
@@ -618,7 +738,11 @@ test('investigate withAi falls back to grounded phone templates when the model i
     resolver: stubResolver({
       success: true,
       type: 'phone',
-      parsed: { isValid: true, e164: '+15125550123', national: '(512) 555-0123' },
+      parsed: {
+        isValid: true,
+        e164: '+15125550123',
+        national: '(512) 555-0123',
+      },
       geolocation: { areaCode: '512', city: 'Austin', state: 'TX' },
       carrier: { type: 'mobile' },
     }),

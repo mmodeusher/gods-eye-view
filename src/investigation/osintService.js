@@ -103,8 +103,60 @@ function describeFindings(kind, lookup) {
         push('Labels', structural.labels.join('.'));
       }
     }
+    const decomposition = lookup.decomposition;
+    if (decomposition?.suffix) {
+      push('Public suffix', decomposition.suffix);
+      push('Registrable domain', decomposition.registrableDomain);
+      if (decomposition.subdomain) {
+        push('Subdomain', decomposition.subdomain);
+      }
+    }
+    // Network-sourced findings are labelled by source and kept visibly
+    // apart from the local structural facts above (decision §8 Q6).
+    if (lookup.network?.enabled === true) {
+      const calls = Array.isArray(lookup.network.calls)
+        ? lookup.network.calls
+        : [];
+      const succeeded = calls.filter((call) => call.ok === true).length;
+      push(
+        'Network lookups (opt-in)',
+        `${succeeded}/${calls.length} succeeded — labelled by source`,
+      );
+      for (const call of calls) {
+        push(
+          call.source === 'doh' ? 'DNS-over-HTTPS lookup' : 'RDAP lookup',
+          summarizeNetworkCall(call),
+        );
+      }
+    }
   }
   return findings;
+}
+
+/**
+ * One-line, faithful summary of a network call for the findings list —
+ * never embellished: a failed call reports its own note ("unavailable
+ * offline", an HTTP status), a successful one counts what the response
+ * actually contained.
+ * @param {Object} call - Normalised adapter call result
+ * @returns {string}
+ */
+function summarizeNetworkCall(call) {
+  if (call.ok !== true) {
+    return call.note || call.error || 'lookup failed';
+  }
+  if (call.source === 'doh') {
+    const records = call.data?.records;
+    return Array.isArray(records) && records.length
+      ? `${records.length} A record(s)`
+      : 'no records';
+  }
+  const bits = [];
+  if (call.data?.handle) bits.push(`handle ${call.data.handle}`);
+  if (Array.isArray(call.data?.events) && call.data.events.length) {
+    bits.push(`${call.data.events.length} event(s)`);
+  }
+  return bits.length ? bits.join(', ') : 'no registration detail';
 }
 
 /**
@@ -112,6 +164,14 @@ function describeFindings(kind, lookup) {
  * separate from the result cache (`gev_osint_cache`).
  */
 export const AI_CONFIG_STORAGE_KEY = 'gev_osint_ai';
+
+/**
+ * localStorage key holding the opt-in network configuration
+ * (`{ enabled }`). The network adapter (RDAP / DNS-over-HTTPS) is OFF by
+ * default — user decision §8 Q6 of plans/osint-ai-buildout.md — and only
+ * an explicit `{ enabled: true }` persisted here turns it on.
+ */
+export const NETWORK_CONFIG_STORAGE_KEY = 'gev_osint_network';
 
 /**
  * Read the persisted AI configuration, or null when absent/unreadable.
@@ -130,6 +190,24 @@ function readAiConfig() {
     if (typeof parsed.model === 'string' && parsed.model.trim())
       config.model = parsed.model.trim();
     return Object.keys(config).length ? config : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the persisted opt-in network configuration, or null when absent/
+ * unreadable. Absent means OFF: the default is honest by construction —
+ * no network call is ever made until the user opts in.
+ * @returns {{ enabled: boolean } | null}
+ */
+function readNetworkConfig() {
+  try {
+    const saved = localStorage.getItem(NETWORK_CONFIG_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return { enabled: parsed.enabled === true };
   } catch {
     return null;
   }
@@ -201,6 +279,13 @@ export class OSINTService {
       typeof options.fetchImpl === 'function' ? options.fetchImpl : null;
     /** @type {{ client: object, status: object, ai: object } | null} */
     this._ai = null;
+
+    // Opt-in network adapter (decision §8 Q6): OFF by construction. The
+    // persisted choice decides whether the domain/IP vertical may make
+    // RDAP/DNS-over-HTTPS calls; absent storage means disabled. The same
+    // injected `fetchImpl` transport serves both the AI layer and, when
+    // opted in, the network adapter — tests stub one transport.
+    this._networkConfig = readNetworkConfig() || { enabled: false };
 
     // Lookup statistics
     this._stats = {
@@ -294,6 +379,42 @@ export class OSINTService {
    */
   async getAiStatus() {
     return this._ensureAi().status.probe();
+  }
+
+  /**
+   * Turn the opt-in network adapter on or off, persisting the choice in
+   * `gev_osint_network`. Mirrors {@link configureAi}'s shape: the next
+   * domain/IP lookup builds its network calls from this state, and every
+   * network-sourced result is labelled by source. OFF is the default and
+   * the honest resting state — nothing phones home unless this says so.
+   * @param {Object} [config]
+   * @param {boolean} [config.enabled=false] - Allow RDAP/DNS lookups
+   * @returns {{ enabled: boolean }} The configuration in use
+   */
+  configureNetwork(config = {}) {
+    this._networkConfig = { enabled: config.enabled === true };
+    try {
+      localStorage.setItem(
+        NETWORK_CONFIG_STORAGE_KEY,
+        JSON.stringify(this._networkConfig),
+      );
+    } catch (error) {
+      console.warn(
+        '[OSINTService] Failed to persist network configuration:',
+        error,
+      );
+    }
+    return this.getNetworkStatus();
+  }
+
+  /**
+   * The opt-in network configuration in use (a copy; mutating it changes
+   * nothing). `enabled: false` means the domain/IP vertical is purely
+   * local.
+   * @returns {{ enabled: boolean }}
+   */
+  getNetworkStatus() {
+    return { ...this._networkConfig };
   }
 
   /**
@@ -402,8 +523,9 @@ export class OSINTService {
 
   /**
    * Look up a domain or IP address (domain/IP vertical). Structural
-   * validation is real this phase; infrastructure enrichment is a Phase 4
-   * stub.
+   * validation and bundled public-suffix decomposition are real and local;
+   * RDAP/DNS-over-HTTPS enrichment rides along only when the opt-in
+   * network switch is on ({@link configureNetwork}), labelled by source.
    * @param {string} value - Domain, IPv4/IPv6 address or URL
    * @param {Object} [options] - Same options as {@link investigate}
    * @returns {Promise<InvestigationResult>}
@@ -437,15 +559,26 @@ export class OSINTService {
   async _investigateAs({ kind, input, options }) {
     const handler = handlerForKind(kind);
     const value = typeof input === 'string' ? input : String(input ?? '');
+    const context = {
+      caseId: options.caseId,
+      forceRefresh: options.forceRefresh,
+    };
+
+    // The opt-in network switch gates every network call the domain/IP
+    // vertical may make (decision §8 Q6). Absent storage means disabled,
+    // so context.network is only ever set when the user opted in.
+    if (handler === 'domain' && this._networkConfig.enabled === true) {
+      context.network = {
+        enabled: true,
+        ...(this._aiFetchImpl ? { fetchImpl: this._aiFetchImpl } : {}),
+      };
+    }
 
     this._stats.totalLookups++;
     const lookup = await this.resolver.resolve({
       type: handler,
       value,
-      context: {
-        caseId: options.caseId,
-        forceRefresh: options.forceRefresh,
-      },
+      context,
     });
 
     if (lookup.success) {
@@ -931,7 +1064,7 @@ export class OSINTService {
  * @property {string} input - The raw input as investigated
  * @property {boolean} success - Whether the vertical produced a result
  * @property {'cache' | 'live'} source - Where the result came from
- * @property {boolean} stub - True when the vertical is a Phase 4 stub
+ * @property {boolean} stub - True when the vertical could not run the lookup (honest stub)
  * @property {InvestigationFinding[]} findings - Deterministic facts to render
  * @property {string[]} leads - Next-step hints (empty unless withAi)
  * @property {string | null} note - Honest status/error message, if any

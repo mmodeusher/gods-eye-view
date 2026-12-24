@@ -6,7 +6,11 @@ import { OSINTCache, CACHE_TTL } from './osintCache.js';
 
 /** A resolver with an in-memory cache (no localStorage) and quiet tracing. */
 function quietResolver(t) {
-  const original = { log: console.log, warn: console.warn, error: console.error };
+  const original = {
+    log: console.log,
+    warn: console.warn,
+    error: console.error,
+  };
   console.log = () => {};
   console.warn = () => {};
   console.error = () => {};
@@ -117,22 +121,30 @@ test('correlation routing reaches the honest Phase 4 stub', async (t) => {
   assert.match(result.error, /not yet implemented/i);
 });
 
-test('domain routing reports structural validation, flagged as a stub', async (t) => {
+test('domain routing reports real structural validation, opt-in network off', async (t) => {
   const resolver = quietResolver(t);
-  const result = await resolver.resolve({ type: 'domain', value: 'example.com' });
+  const result = await resolver.resolve({
+    type: 'domain',
+    value: 'example.com',
+  });
   assert.equal(result.success, true);
   assert.equal(result.type, 'domain');
   assert.equal(result.kind, 'domain');
-  assert.equal(result.stub, true);
+  // Real analysis, not a stub — and no network without the opt-in switch.
+  assert.equal(result.stub, undefined);
+  assert.equal(result.network.enabled, false);
   assert.deepEqual(result.structural.labels, ['example', 'com']);
+  assert.equal(result.decomposition.suffix, 'com');
 });
 
-test('ip routing reports structural validation, flagged as a stub', async (t) => {
+test('ip routing reports real structural validation, opt-in network off', async (t) => {
   const resolver = quietResolver(t);
   const result = await resolver.resolve({ type: 'ip', value: '192.168.1.1' });
   assert.equal(result.success, true);
   assert.equal(result.type, 'ip');
   assert.equal(result.kind, 'ipv4');
+  assert.equal(result.stub, undefined);
+  assert.equal(result.network.enabled, false);
   assert.equal(result.structural.addressClass, 'private');
   assert.equal(result.structural.isPrivate, true);
 });
@@ -151,7 +163,10 @@ test('the identity and cctv placeholders point at the real verticals', async (t)
 
 test('a successful lookup is cached and served from cache with its TTL', async (t) => {
   const resolver = quietResolver(t);
-  const first = await resolver.resolve({ type: 'domain', value: 'example.com' });
+  const first = await resolver.resolve({
+    type: 'domain',
+    value: 'example.com',
+  });
   assert.equal(first.source, undefined);
 
   const key = 'domain:example.com';
@@ -159,7 +174,10 @@ test('a successful lookup is cached and served from cache with its TTL', async (
   const entry = resolver.cache._cache.get(key);
   assert.equal(entry.ttl, CACHE_TTL.DEFAULT_MS);
 
-  const second = await resolver.resolve({ type: 'domain', value: 'example.com' });
+  const second = await resolver.resolve({
+    type: 'domain',
+    value: 'example.com',
+  });
   assert.equal(second.source, 'cache');
   assert.deepEqual(second.structural, first.structural);
 });

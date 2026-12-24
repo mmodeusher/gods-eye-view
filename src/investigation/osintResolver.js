@@ -61,9 +61,10 @@ export class OSINTResolver {
     this._handlers.set('identity', this._resolveIdentity.bind(this));
     this._handlers.set('cctv', this._resolveCCTV.bind(this));
     // The six verticals of the OSINT buildout (plans/osint-ai-buildout.md
-    // §3.2). Email and username ship real offline-first analysis
-    // (Phase 4); media/correlation are honest Phase 4 stubs; domain and ip
-    // share the network vertical's structural validation.
+    // §3.2). Email, username, and domain/ip ship real offline-first
+    // analysis (Phase 4); the network vertical's RDAP/DNS enrichment is
+    // opt-in (decision §8 Q6). Media and correlation remain honest Phase 4
+    // stubs for now.
     this._handlers.set('email', this._resolveEmail.bind(this));
     this._handlers.set('username', this._resolveUsername.bind(this));
     this._handlers.set('domain', this._resolveDomainOrIp.bind(this));
@@ -312,14 +313,17 @@ export class OSINTResolver {
 
   /**
    * Resolve a domain, IP address or URL through the domain/IP vertical.
-   * Structural validation is real and local this phase; infrastructure
-   * enrichment is an honest Phase 4 stub.
+   * Structural validation and bundled public-suffix decomposition are real
+   * and local; RDAP/DNS-over-HTTPS enrichment rides along only when the
+   * service reports the opt-in network switch is on (`context.network`).
    * @param {Object} params - Lookup parameters
    * @returns {Promise<OSINTLookupResult>}
    * @private
    */
-  _resolveDomainOrIp(params) {
-    const data = resolveDomainOrIpOSINT(params.value);
+  async _resolveDomainOrIp(params) {
+    const data = await resolveDomainOrIpOSINT(params.value, {
+      ...(params.context?.network ? { network: params.context.network } : {}),
+    });
     return { ...data, type: params.type };
   }
 
