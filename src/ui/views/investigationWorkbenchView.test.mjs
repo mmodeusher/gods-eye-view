@@ -1,15 +1,20 @@
 // src/ui/views/investigationWorkbenchView.test.mjs — the workbench view
 // renders its panel into the left stack from the investigation store: the
 // status chip follows the presented AI presence, result cards and chat turns
-// render what the owner published, and PanelChrome can find the panel's
-// collapse button by its target.
+// render what the owner published, PanelChrome can find the panel's collapse
+// button by its target, and the controls' clicks run the owner's actions
+// (click → state → render). The stylesheet contract — the panel taking its
+// clicks back from the pointer-transparent stack, and its helper lines
+// reading at the standard — is pinned here too.
 import '../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
 
 import { useInvestigationStore } from '../stores/investigation.js';
+import { InvestigationWorkbench } from '../investigationWorkbench.js';
 import InvestigationWorkbenchView from './InvestigationWorkbenchView.vue';
 
 function mount(t) {
@@ -120,4 +125,151 @@ test('chat turns render as published, user and assistant alike', async (t) => {
   assert.ok(rows[0].matches('.workbench-chat__turn--user'));
   assert.ok(rows[1].matches('.workbench-chat__turn--assistant'));
   assert.equal(rows[1].textContent, 'Two leads so far.');
+});
+
+/** An OSINT service stub recording what the owner drives through it. */
+function stubService() {
+  return {
+    getAiStatus: async () => ({ status: 'absent', models: [] }),
+    getAiConfig: () => ({
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      model: 'qwen4:latest',
+    }),
+    lookupPhoneNumber: async (value) => ({
+      success: true,
+      parsed: { e164: value },
+    }),
+    summarizeHits: async () => ({
+      ai: false,
+      text: 'A rule-based summary.',
+      data: {},
+    }),
+    suggestLeads: async () => ({
+      ai: false,
+      text: '',
+      data: { leads: ['lead one'] },
+    }),
+    chat: async () => ({ ok: true, text: 'model answer', error: null }),
+  };
+}
+
+/** Let the owner's promise chain settle and Vue render what it published. */
+async function settle() {
+  for (let round = 0; round < 4; round++) {
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+test('typing, clicking Investigate and clicking Ask run the chain: click → state → render', async (t) => {
+  const { store, stack } = mount(t);
+  await nextTick();
+  const workbench = new InvestigationWorkbench({
+    osintService: stubService(),
+    publish: (view) => store.publish(view),
+  });
+  store.connect(workbench);
+  await settle();
+
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const field = panel.querySelector('.workbench-investigate__field');
+  const run = panel.querySelector('.workbench-investigate__run');
+
+  // Typing updates the owner's state: the kind badge follows, and the
+  // action enables.
+  field.value = '+15125550123';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  assert.equal(
+    panel.querySelector('.workbench-investigate .ui-badge')?.textContent,
+    'phone',
+    'the kind badge follows the draft',
+  );
+  assert.equal(run.disabled, false, 'the action enables with a draft');
+
+  // Clicking Investigate runs the investigation and renders the result:
+  // the summary and the leads, and the empty line gives way.
+  run.click();
+  await settle();
+  const card = panel.querySelector('.workbench-result');
+  assert.ok(card, 'the click renders a result card');
+  assert.equal(
+    card.querySelector('.workbench-result__summary')?.textContent,
+    'A rule-based summary.',
+  );
+  assert.equal(
+    card.querySelectorAll('.workbench-result__leads .ui-chip').length,
+    1,
+  );
+  assert.equal(
+    panel.querySelector('.workbench-results .ui-empty'),
+    null,
+    'the empty line gives way to the result',
+  );
+
+  // Clicking Ask runs a chat turn: the user's message and the model's
+  // answer both render.
+  const chatField = panel.querySelector('.workbench-chat__field');
+  const ask = panel.querySelector('.workbench-chat__send');
+  chatField.value = 'what do we know?';
+  chatField.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  assert.equal(ask.disabled, false, 'the chat action enables with a draft');
+  ask.click();
+  await settle();
+  const turns = panel.querySelectorAll('.workbench-chat__turn');
+  assert.equal(turns.length, 2);
+  assert.ok(turns[0].matches('.workbench-chat__turn--user'));
+  assert.equal(turns[0].textContent, 'what do we know?');
+  assert.ok(turns[1].matches('.workbench-chat__turn--assistant'));
+  assert.equal(turns[1].textContent, 'model answer');
+  assert.equal(
+    panel.querySelector('.workbench-chat .ui-empty'),
+    null,
+    'the chat empty line gives way to the turns',
+  );
+});
+
+test('the panel takes its clicks back and its helper lines read at the standard', () => {
+  const css = readFileSync(
+    new URL('../styles/investigation-workbench.css', import.meta.url),
+    'utf8',
+  );
+  // The left stack is pointer-transparent over the globe (layers.css); the
+  // panel takes its own clicks back, as the other left-stack panels do
+  // (scenes.css, left-tools.css) — without it every control inherits none.
+  assert.match(
+    css,
+    /#left-panel-stack > #investigation-workbench-panel \{\s*pointer-events: auto;\s*\}/,
+  );
+  // The helper lines ride the readable standard text token (the same one
+  // the panel's fields and body text wear) at the readable size, not the
+  // kit's dimmest 10px.
+  const empty = css.match(
+    /#investigation-workbench-panel \.ui-empty \{([^}]*)\}/,
+  );
+  assert.ok(empty, 'the panel restyles the kit empty line');
+  assert.match(empty[1], /color: var\(--text-primary\)/);
+  assert.match(empty[1], /font-size: 11px/);
+});
+
+test('the workbench lead chips read at the standard and wrap, never clip', () => {
+  const css = readFileSync(
+    new URL('../styles/investigation-workbench.css', import.meta.url),
+    'utf8',
+  );
+  // The model's next-step leads render as the kit chip; on glass the kit's
+  // dimmest 8px secondary chip hid them, so the panel raises them to the
+  // readable standard and lets them wrap to their content.
+  const chip = css.match(
+    /#investigation-workbench-panel \.workbench-result__leads \.ui-chip \{([^}]*)\}/,
+  );
+  assert.ok(chip, 'the panel restyles the lead chips');
+  // Readable: the same text token and size as the helper lines.
+  assert.match(chip[1], /color: var\(--text-primary\)/);
+  assert.match(chip[1], /font-size: 11px/);
+  // Wrap to content: a lead chip is never clipped to a mid-value ellipsis.
+  assert.match(chip[1], /white-space: normal/);
+  assert.doesNotMatch(chip[1], /text-overflow: ellipsis/);
+  assert.doesNotMatch(chip[1], /white-space: nowrap/);
 });

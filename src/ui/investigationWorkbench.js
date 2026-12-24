@@ -29,6 +29,13 @@ const RESULT_LIMIT = 10;
 const CHAT_TURN_LIMIT = 20;
 
 /**
+ * How much of one result's summary the chat context carries. The prompts
+ * layer caps its own context the same way (prompts.js), so a long result
+ * stream stays within reasonable token limits.
+ */
+const CONTEXT_SUMMARY_CHARS = 2_000;
+
+/**
  * The note the chat answers with when the local model does not answer.
  * Stored as msg() English; the view words it with t().
  */
@@ -220,9 +227,44 @@ export class InvestigationWorkbench {
   }
 
   /**
+   * The investigation context one chat turn carries: the investigator's
+   * draft, the detected kind, and the latest result's summary — the facts
+   * already on the table, so the local model knows what is being
+   * investigated instead of answering that it has no context. The summary
+   * rides capped at CONTEXT_SUMMARY_CHARS, the same cap the prompts layer
+   * puts on its own context. This only adds what the panel already knows; it
+   * never instructs invention, so the no-fabrication contract in the
+   * standing instruction (workbenchChatSystem) and prompts.js stands.
+   * @returns {string} '' when there is no context yet
+   */
+  _investigationContext() {
+    const lines = [];
+    const draft = this._state.draft.trim();
+    if (draft) {
+      lines.push(`Investigator input: ${draft}`);
+      if (this._state.kind) lines.push(`Detected kind: ${this._state.kind}`);
+    }
+    const latest = this._state.results[0];
+    const summary =
+      typeof latest?.summary?.text === 'string'
+        ? latest.summary.text.trim()
+        : '';
+    if (summary) {
+      const capped =
+        summary.length > CONTEXT_SUMMARY_CHARS
+          ? `${summary.slice(0, CONTEXT_SUMMARY_CHARS)}\n… (truncated)`
+          : summary;
+      lines.push(`Latest result summary:\n${capped}`);
+    }
+    if (!lines.length) return '';
+    return `Current investigation context:\n${lines.join('\n')}`;
+  }
+
+  /**
    * One bounded conversation turn with the local model. Fallback notes stay
    * out of what the model is sent, so it never reads its own unavailability
-   * back as conversation.
+   * back as conversation. The turn also carries the current investigation
+   * context (see _investigationContext) beside the standing instruction.
    * @param {string} message
    * @returns {Promise<object|null>} The assistant turn, or null when the
    *   request was superseded or nothing could run.
@@ -238,8 +280,13 @@ export class InvestigationWorkbench {
     this._state.chatting = true;
     this._publishNow();
     try {
+      const standing = workbenchChatSystem();
+      const context = this._investigationContext();
       const messages = [
-        { role: 'system', content: workbenchChatSystem() },
+        {
+          role: 'system',
+          content: context ? `${standing}\n\n${context}` : standing,
+        },
         ...this._state.turns
           .filter((turn) => turn.role === 'user' || turn.ai !== false)
           .map(({ role, text: content }) => ({ role, content })),
