@@ -328,7 +328,6 @@ test('stubbed verticals report honestly through investigate', async (t) => {
   silenceConsole(t);
   const service = createDefaultOSINTService();
   const stubbedKinds = [
-    ['@casey_dev', 'username'],
     ['IMG_1234.JPG', 'media'],
     ['who was at the warehouse', 'text'],
   ];
@@ -395,6 +394,38 @@ test('investigate reports an unknown email domain as structural only', async (t)
     facts['Account type'],
     'Custom domain (ownership unknown offline)',
   );
+});
+
+test('investigate reports username platform templates without existence claims', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const result = await service.investigate('@casey_dev');
+  assert.equal(result.kind, 'username');
+  assert.equal(result.handler, 'username');
+  assert.equal(result.success, true);
+  assert.equal(result.stub, false);
+  const facts = Object.fromEntries(
+    result.findings.map((finding) => [finding.label, finding.value]),
+  );
+  assert.equal(facts['Handle'], 'casey_dev');
+  assert.ok(facts['Bundled platform templates'] > 0);
+  assert.match(facts['Plausible for this handle'], /of \d+ platforms/);
+  // No fabricated network claims: the note says the templates are
+  // unverified and the app never checks account existence.
+  assert.match(result.note, /unverified/i);
+  assert.match(result.note, /claims whether an account exists/i);
+  const rendered = `${result.note}\n${result.findings
+    .map((finding) => `${finding.label}: ${finding.value}`)
+    .join('\n')}`.toLowerCase();
+  for (const banned of [
+    'account found',
+    'account confirmed',
+    'profile verified',
+    'checked manually',
+  ]) {
+    assert.ok(!rendered.includes(banned), `invented claim leaked: ${banned}`);
+  }
 });
 
 test('investigate reports domain/IP structural findings and keeps the stub flag', async (t) => {

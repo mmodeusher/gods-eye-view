@@ -61,8 +61,8 @@ export class OSINTResolver {
     this._handlers.set('identity', this._resolveIdentity.bind(this));
     this._handlers.set('cctv', this._resolveCCTV.bind(this));
     // The six verticals of the OSINT buildout (plans/osint-ai-buildout.md
-    // §3.2). Email ships real offline-first analysis (Phase 4);
-    // username/media/correlation are honest Phase 4 stubs; domain and ip
+    // §3.2). Email and username ship real offline-first analysis
+    // (Phase 4); media/correlation are honest Phase 4 stubs; domain and ip
     // share the network vertical's structural validation.
     this._handlers.set('email', this._resolveEmail.bind(this));
     this._handlers.set('username', this._resolveUsername.bind(this));
@@ -299,7 +299,8 @@ export class OSINTResolver {
   }
 
   /**
-   * Resolve a username/handle through the username vertical (Phase 4 stub).
+   * Resolve a username/handle through the username vertical
+   * (offline-first platform templates, Phase 4).
    * @param {Object} params - Lookup parameters
    * @returns {Promise<OSINTLookupResult>}
    * @private

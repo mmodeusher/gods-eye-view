@@ -11,10 +11,10 @@ import { resolveCorrelationOSINT } from './correlate.js';
 // The remaining pure stubs must report "not yet implemented" and nothing
 // else: no invented findings, no fabricated lookups, no half-real fields.
 // (Email and username left this list in Phase 4: they ship real
-// offline-first analysis now, pinned below.)
+// offline-first analysis now, pinned below. Media and correlation are the
+// stubs that remain.)
 
 const STUBS = [
-  ['username', resolveUsernameOSINT('@casey_dev'), 'username'],
   ['media', resolveMediaOSINT('IMG_1234.JPG'), 'media'],
   ['correlation', resolveCorrelationOSINT('who was at the warehouse'), 'correlation'],
 ];
@@ -202,6 +202,142 @@ test('the email vertical never reaches the network', (t) => {
   resolveEmailOSINT('casey@acme-corp.example');
   resolveEmailOSINT('casey@mailinator.com');
   resolveEmailOSINT('not-an-email');
+  assert.equal(fetchCalls, 0);
+});
+
+// ── Username vertical: offline-first platform templates (Phase 4) ───────────
+// The username vertical ships normalization plus bundled, display-only URL
+// templates. These pins hold it to honesty: template correctness, plausibility
+// rules, no account-existence claims, and no network.
+
+test('the username vertical normalizes handles without folding case', () => {
+  const cases = [
+    ['@casey_dev', 'casey_dev'],
+    ['casey_dev', 'casey_dev'],
+    ['  @Casey_Dev  ', 'Casey_Dev'],
+    ['@Casey', 'Casey'],
+  ];
+  for (const [input, normalized] of cases) {
+    const result = resolveUsernameOSINT(input);
+    assert.equal(result.success, true, input);
+    assert.equal(result.type, 'username');
+    assert.equal(result.normalized, normalized, input);
+    // Case is preserved: it is identity, not noise.
+    assert.equal(result.input, input.trim(), input);
+  }
+});
+
+test('platform templates are built from the bundled data and labelled unverified', () => {
+  const result = resolveUsernameOSINT('@casey_dev');
+  assert.equal(result.platformCount, result.platforms.length);
+  assert.ok(result.platformCount > 0);
+
+  const byId = Object.fromEntries(
+    result.platforms.map((entry) => [entry.id, entry]),
+  );
+  // Template correctness: the well-known public URL conventions.
+  assert.equal(byId.github.url, 'https://github.com/casey_dev');
+  assert.equal(byId.x.url, 'https://x.com/casey_dev');
+  assert.equal(byId.reddit.url, 'https://www.reddit.com/user/casey_dev');
+  assert.equal(byId.telegram.url, 'https://t.me/casey_dev');
+  assert.equal(byId.hackernews.url, 'https://news.ycombinator.com/user?id=casey_dev');
+  assert.equal(byId.dockerhub.url, 'https://hub.docker.com/u/casey_dev');
+  assert.equal(byId.wordpress.url, 'https://casey_dev.wordpress.com');
+
+  // The list is a lead, clearly labelled: unverified — check manually.
+  assert.match(result.note, /unverified/i);
+  assert.match(result.note, /check manually/i);
+  assert.match(result.note, /claims whether an account exists/i);
+
+  // No account-existence claims anywhere: each entry carries exactly the
+  // display fields, nothing that could read as a verification result.
+  for (const entry of result.platforms) {
+    assert.deepEqual(Object.keys(entry).sort(), [
+      'id',
+      'name',
+      'plausible',
+      'url',
+    ]);
+    assert.equal(entry.exists, undefined);
+    assert.equal(entry.verified, undefined);
+    assert.equal(entry.checked, undefined);
+  }
+  for (const step of result.nextSteps) {
+    assert.match(step, /never|not as one identity/i, step);
+  }
+});
+
+test('plausibility follows the published length/charset rules only', () => {
+  const result = resolveUsernameOSINT('casey_dev');
+  const byId = Object.fromEntries(
+    result.platforms.map((entry) => [entry.id, entry]),
+  );
+  // 'casey_dev' (8 chars): underscores pass X/Reddit/Telegram/Twitch and
+  // the Instagram/TikTok charsets (which include '_'), and fail GitHub's
+  // (letters, digits, hyphens only).
+  assert.equal(byId.x.plausible, true);
+  assert.equal(byId.reddit.plausible, true);
+  assert.equal(byId.telegram.plausible, true);
+  assert.equal(byId.twitch.plausible, true);
+  assert.equal(byId.github.plausible, false); // underscore not in charset
+  assert.equal(byId.instagram.plausible, true); // '_' is in the charset
+  assert.equal(byId.tiktok.plausible, true); // '_' is in the charset
+  // Platforms with no published rules are plausible — nothing to violate.
+  assert.equal(byId.facebook.plausible, true);
+  assert.equal(byId.youtube.plausible, true);
+
+  // A dot passes Instagram/TikTok but fails GitHub/X — the charsets differ.
+  const dotted = resolveUsernameOSINT('case.y');
+  const dottedById = Object.fromEntries(
+    dotted.platforms.map((entry) => [entry.id, entry]),
+  );
+  assert.equal(dottedById.instagram.plausible, true);
+  assert.equal(dottedById.tiktok.plausible, true);
+  assert.equal(dottedById.github.plausible, false); // dot not in charset
+  assert.equal(dottedById.x.plausible, false); // dot not in charset
+  assert.equal(dottedById.reddit.plausible, false); // dot not in charset
+
+  // Length rules bite in both directions.
+  const long = resolveUsernameOSINT('a'.repeat(20));
+  const longById = Object.fromEntries(
+    long.platforms.map((entry) => [entry.id, entry]),
+  );
+  assert.equal(longById.x.plausible, false); // over X's 15
+  assert.equal(longById.github.plausible, true); // under GitHub's 39
+  const short = resolveUsernameOSINT('ab');
+  const shortById = Object.fromEntries(
+    short.platforms.map((entry) => [entry.id, entry]),
+  );
+  assert.equal(shortById.tiktok.plausible, true); // at TikTok's minimum
+  assert.equal(shortById.reddit.plausible, false); // under Reddit's 3
+  assert.equal(shortById.telegram.plausible, false); // under Telegram's 5
+});
+
+test('not-a-handle input fails honestly', () => {
+  for (const input of ['', '   ', '@', '@a b', 'casey@dev', 'two words']) {
+    const result = resolveUsernameOSINT(input);
+    assert.equal(result.success, false, JSON.stringify(input));
+    assert.equal(result.type, 'username');
+    assert.ok(result.error, JSON.stringify(input));
+    // A failed parse fabricates nothing.
+    assert.equal(result.platforms, undefined, JSON.stringify(input));
+    assert.ok(!Number.isNaN(Date.parse(result.timestamp)));
+  }
+});
+
+test('the username vertical never reaches the network', (t) => {
+  let fetchCalls = 0;
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetchCalls++;
+    throw new Error('the username vertical must not fetch');
+  };
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  resolveUsernameOSINT('@casey_dev');
+  resolveUsernameOSINT('casey');
+  resolveUsernameOSINT('not a handle');
   assert.equal(fetchCalls, 0);
 });
 

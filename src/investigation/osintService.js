@@ -85,6 +85,13 @@ function describeFindings(kind, lookup) {
         'The local part carries a "+" tag — an indicator, not an identity change',
       );
     }
+  } else if (kind === 'username') {
+    push('Handle', lookup.normalized);
+    push('Bundled platform templates', lookup.platformCount);
+    push(
+      'Plausible for this handle',
+      `${lookup.plausibleCount} of ${lookup.platformCount} platforms pass the published length/charset rules`,
+    );
   } else if (kind === 'domain' || kind === 'ip' || kind === 'url') {
     push('Structure', lookup.kind);
     const structural = lookup.structural;
@@ -383,7 +390,8 @@ export class OSINTService {
   }
 
   /**
-   * Look up a username/handle (username vertical — Phase 4 stub).
+   * Look up a username/handle (username vertical — offline-first platform
+   * templates).
    * @param {string} handle
    * @param {Object} [options] - Same options as {@link investigate}
    * @returns {Promise<InvestigationResult>}
