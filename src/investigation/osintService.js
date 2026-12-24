@@ -893,9 +893,12 @@ export class OSINTService {
 
     const correlations = [];
 
-    // Correlate with case annotations that have location data
-    if (caseData.annotations) {
-      for (const annotationId of caseData.annotations) {
+    // Correlate with the case's annotations that have location data. Case
+    // membership is the schema's annotationIds list; the old code read a
+    // nonexistent caseData.annotations, so this loop never ran and
+    // correlations was always empty (audit G6).
+    if (caseData.annotationIds) {
+      for (const annotationId of caseData.annotationIds) {
         const annotation = this.annotationPersistence?.get(annotationId);
         if (annotation?.metadata?.geolocation) {
           const annotationLocation = annotation.metadata.geolocation;
