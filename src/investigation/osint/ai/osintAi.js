@@ -69,7 +69,11 @@ async function safeChat(client, prompt, options = {}) {
 
 /**
  * Rule-based summary of a phone lookup result, assembled from the fields
- * `resolvePhoneOSINT` produces.
+ * `resolvePhoneOSINT` produces. Grounded only: every sentence restates a
+ * deterministic fact (validity, area-code location, numbering-plan country,
+ * timezone, carrier estimate); nothing about carriers, owners or social
+ * accounts is ever invented. Details that genuinely need a network lookup
+ * are phrased as verification caveats, not facts.
  * @param {unknown} result
  * @returns {string}
  */
@@ -91,9 +95,25 @@ function describePhoneResult(result) {
       `Area code ${parsed.areaCode} maps to ${parsed.location.city}, ${parsed.location.state}.`,
     );
   }
+  if (parsed.countryCode && parsed.countryCode !== 'US') {
+    sentences.push(
+      `The number sits in the ${parsed.countryCode} numbering plan (international).`,
+    );
+  }
+  const primaryTimezone = geo?.primaryTimezone;
+  const timezoneName =
+    typeof primaryTimezone === 'string'
+      ? primaryTimezone
+      : primaryTimezone?.name;
+  if (timezoneName) {
+    sentences.push(`The area's primary timezone is ${timezoneName}.`);
+  }
   const carrierType = result?.carrier?.type || parsed.carrierType;
   if (carrierType) {
-    sentences.push(`Estimated carrier type: ${carrierType}.`);
+    sentences.push(
+      `Estimated carrier type: ${carrierType} (inferred from numbering ` +
+        `patterns; definitive carrier data needs a carrier-database lookup).`,
+    );
   }
   if (result?.tollFree) sentences.push('The number is toll-free.');
   if (result?.premiumRate) sentences.push('The number is premium-rate.');
@@ -135,24 +155,71 @@ function describeResult(kind, result) {
 }
 
 /**
- * Deterministic next-step suggestions per vertical.
+ * Deterministic next-step suggestions per vertical. Phone leads are grounded
+ * in what the deterministic layer actually knows (numbering-plan facts,
+ * timezone, carrier estimate, toll-free routing, case matches); anything the
+ * local layer cannot verify offline is phrased as an honest next-step hint,
+ * never as a fact.
  * @param {string} kind
  * @param {unknown} result
  * @returns {string[]}
  */
 function deterministicLeads(kind, result) {
   if (kind === 'phone') {
-    const leads = [
-      'Check the local time at the area-code location before acting on the number',
-      'Correlate the number against annotations in the active case',
-    ];
+    const parsed = result?.parsed ?? {};
+    if (parsed.isValid === false || result?.error) {
+      return [
+        'Re-check the number format against the source that produced it',
+        'Re-run the lookup once the input is corrected',
+      ];
+    }
+    const leads = [];
+    const primaryTimezone = result?.geolocation?.primaryTimezone;
+    const timezoneName =
+      typeof primaryTimezone === 'string'
+        ? primaryTimezone
+        : primaryTimezone?.name;
+    if (timezoneName) {
+      leads.push(
+        `Check the local time (${timezoneName}) at the number's location before acting on it`,
+      );
+    } else if (result?.geolocation?.city) {
+      leads.push(
+        'Check the local time at the area-code location before acting on the number',
+      );
+    }
     if (result?.geolocation?.city) {
       leads.push(
         `Review nearby infrastructure and places around ${result.geolocation.city}`,
       );
     }
+    const carrierType = result?.carrier?.type || parsed.carrierType;
+    if (carrierType) {
+      leads.push(
+        `Verify the estimated "${carrierType}" carrier type — the local layer ` +
+          `infers it from numbering patterns only`,
+      );
+    }
+    if (parsed.countryCode && parsed.countryCode !== 'US') {
+      leads.push(
+        `Treat anything beyond the ${parsed.countryCode} country level for this ` +
+          `international number as unverified offline`,
+      );
+    }
     if (result?.tollFree || result?.premiumRate) {
       leads.push('Treat toll-free or premium routing as a verification lead');
+    }
+    const annotationMatches = Array.isArray(result?.annotationMatches)
+      ? result.annotationMatches
+      : [];
+    if (annotationMatches.length > 0) {
+      leads.push(
+        `Review the ${annotationMatches.length} matching annotation${
+          annotationMatches.length === 1 ? '' : 's'
+        } already in the case`,
+      );
+    } else {
+      leads.push('Correlate the number against annotations in the active case');
     }
     leads.push('Extract related indicators from case notes');
     return leads;
