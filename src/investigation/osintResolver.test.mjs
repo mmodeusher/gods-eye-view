@@ -61,15 +61,38 @@ test('email routing reaches the offline-first email vertical', async (t) => {
   assert.match(result.note, /offline/i);
 });
 
-test('username routing reaches the honest Phase 4 stub', async (t) => {
+test('username routing reaches the offline-first username vertical', async (t) => {
   const resolver = quietResolver(t);
   const result = await resolver.resolve({
     type: 'username',
     value: '@casey_dev',
   });
-  assert.equal(result.success, false);
-  assert.equal(result.stub, true);
-  assert.match(result.error, /not yet implemented/i);
+  assert.equal(result.success, true);
+  assert.equal(result.stub, undefined);
+  assert.equal(result.normalized, 'casey_dev');
+  assert.ok(result.platformCount > 0);
+  // Display-only templates: the note says the list is unverified.
+  assert.match(result.note, /unverified/i);
+});
+
+test('a successful username lookup is cached and served from cache', async (t) => {
+  const resolver = quietResolver(t);
+  const first = await resolver.resolve({
+    type: 'username',
+    value: '@casey_dev',
+  });
+  assert.equal(first.source, undefined);
+
+  const entry = resolver.cache._cache.get('username:@casey_dev');
+  assert.ok(entry, 'the username result was not cached');
+  assert.equal(entry.ttl, CACHE_TTL.DEFAULT_MS);
+
+  const second = await resolver.resolve({
+    type: 'username',
+    value: '@casey_dev',
+  });
+  assert.equal(second.source, 'cache');
+  assert.equal(second.normalized, first.normalized);
 });
 
 test('media routing reaches the honest Phase 4 stub', async (t) => {

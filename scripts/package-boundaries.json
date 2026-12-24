@@ -7136,6 +7136,7 @@
       "src/investigation/osint/ai/osintAi.js",
       "src/investigation/osint/ai/prompts.js",
       "src/investigation/osint/data/emailDomains.js",
+      "src/investigation/osint/data/handlePlatforms.js",
       "src/investigation/osint/data/nanpAreaCodes.js",
       "src/investigation/osint/data/timezones.js",
       "src/investigation/osint/correlate.js",
