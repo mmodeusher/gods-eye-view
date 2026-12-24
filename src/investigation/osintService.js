@@ -129,6 +129,35 @@ function describeFindings(kind, lookup) {
         );
       }
     }
+  } else if (kind === 'media') {
+    push('File', lookup.reference);
+    push('Format', lookup.format);
+    push('EXIF present', lookup.hasExif);
+    const exif = lookup.exif;
+    if (exif) {
+      push('Camera make', exif.make);
+      push('Camera model', exif.model);
+      if (exif.dateTimeOriginal) {
+        push('Captured', exif.dateTimeOriginal);
+      } else if (exif.dateTime) {
+        push('Date/time', exif.dateTime);
+      }
+      push('Software', exif.software);
+      if (exif.bodySerialNumber) {
+        push('Camera serial', exif.bodySerialNumber);
+      }
+      if (exif.lensModel) push('Lens', exif.lensModel);
+    }
+    if (lookup.gps) {
+      push('GPS', `${lookup.gps.latitude}, ${lookup.gps.longitude}`);
+      push('Map hint', lookup.gps.mapsUrl);
+    }
+    if (lookup.serialHint) {
+      push('Serial correlation', 'manual hint only — never performed');
+    }
+    if (lookup.locationInsight) {
+      push('Location insight', lookup.locationInsight);
+    }
   }
   return findings;
 }
@@ -211,6 +240,66 @@ function readNetworkConfig() {
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether an input carries media bytes: an ArrayBuffer, a typed-array
+ * view, or `{ name, bytes }`. Bytes-input media references route straight
+ * to the media vertical — `detectInputKind` is a string classifier and
+ * cannot see an object's payload.
+ * @param {unknown} input
+ * @returns {boolean}
+ */
+function isMediaBytesInput(input) {
+  if (input instanceof ArrayBuffer || ArrayBuffer.isView(input)) return true;
+  return input != null && typeof input === 'object' && input.bytes != null;
+}
+
+/**
+ * Normalize a bytes-input media reference to `{ name, bytes }`.
+ * @param {unknown} input
+ * @returns {{ name: string | null, bytes: Uint8Array | null }}
+ */
+function normalizeMediaBytesInput(input) {
+  const normalize = (candidate) => {
+    if (candidate instanceof Uint8Array) return candidate;
+    if (candidate instanceof ArrayBuffer) return new Uint8Array(candidate);
+    if (ArrayBuffer.isView(candidate)) {
+      return new Uint8Array(
+        candidate.buffer,
+        candidate.byteOffset,
+        candidate.byteLength,
+      );
+    }
+    return null;
+  };
+  if (input instanceof ArrayBuffer || ArrayBuffer.isView(input)) {
+    return { name: null, bytes: normalize(input) };
+  }
+  const { name, bytes } = input ?? {};
+  return {
+    name: typeof name === 'string' && name.trim() ? name.trim() : null,
+    bytes: normalize(bytes),
+  };
+}
+
+/**
+ * The cache key value for a bytes-input media lookup: SHA-256 of the
+ * content. The same bytes always key the same cached analysis (media TTL
+ * is 24 h, osintCache.js), and the bytes themselves never enter the cache
+ * key or the result.
+ * @param {Uint8Array} bytes
+ * @returns {Promise<string>} `sha256:<hex>`
+ */
+async function mediaContentKey(bytes) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('Media content keying requires WebCrypto (crypto.subtle).');
+  }
+  const digest = await subtle.digest('SHA-256', bytes);
+  return `sha256:${Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')}`;
 }
 
 /**
@@ -494,7 +583,9 @@ export class OSINTService {
    */
   async investigate(input, options = {}) {
     return this._investigateAs({
-      kind: detectInputKind(input),
+      // Bytes-input media references route to the media vertical directly;
+      // the string classifier cannot see an object's payload.
+      kind: isMediaBytesInput(input) ? 'media' : detectInputKind(input),
       input,
       options,
     });
@@ -540,13 +631,17 @@ export class OSINTService {
   }
 
   /**
-   * Analyze a media reference (media vertical — Phase 4 stub).
-   * @param {string} reference - Media file reference
+   * Analyze media through the media vertical. Accepts a filename
+   * reference (an honest stub — a filename reveals nothing) or the file's
+   * bytes: an ArrayBuffer, a typed-array view, or `{ name, bytes }`,
+   * which run the local EXIF pipeline. Bytes-input lookups are cached
+   * under a SHA-256 content key (media TTL 24 h).
+   * @param {string | ArrayBuffer | Uint8Array | { name?: string, bytes: ArrayBuffer | Uint8Array }} input
    * @param {Object} [options] - Same options as {@link investigate}
    * @returns {Promise<InvestigationResult>}
    */
-  async analyzeMedia(reference, options = {}) {
-    return this._investigateAs({ kind: 'media', input: reference, options });
+  async analyzeMedia(input, options = {}) {
+    return this._investigateAs({ kind: 'media', input, options });
   }
 
   /**
@@ -558,11 +653,24 @@ export class OSINTService {
    */
   async _investigateAs({ kind, input, options }) {
     const handler = handlerForKind(kind);
-    const value = typeof input === 'string' ? input : String(input ?? '');
     const context = {
       caseId: options.caseId,
       forceRefresh: options.forceRefresh,
     };
+    let value;
+    if (kind === 'media' && isMediaBytesInput(input)) {
+      const media = normalizeMediaBytesInput(input);
+      if (media.bytes) {
+        context.media = media;
+        // Content-hash keying: the same bytes always key the same cached
+        // analysis (media TTL 24 h); the bytes never enter the key.
+        value = await mediaContentKey(media.bytes);
+      } else {
+        value = String(input ?? '');
+      }
+    } else {
+      value = typeof input === 'string' ? input : String(input ?? '');
+    }
 
     // The opt-in network switch gates every network call the domain/IP
     // vertical may make (decision §8 Q6). Absent storage means disabled,
@@ -1061,7 +1169,7 @@ export class OSINTService {
  * @typedef {Object} InvestigationResult
  * @property {'phone' | 'email' | 'ip' | 'media' | 'domain' | 'url' | 'username' | 'text'} kind - Detected input kind
  * @property {string} handler - Resolver handler the kind routed to
- * @property {string} input - The raw input as investigated
+ * @property {string} input - The raw input as investigated (for bytes-input media, the `sha256:<hex>` content key)
  * @property {boolean} success - Whether the vertical produced a result
  * @property {'cache' | 'live'} source - Where the result came from
  * @property {boolean} stub - True when the vertical could not run the lookup (honest stub)
