@@ -5941,5 +5941,8 @@
   },
   "Select a case to run a lookup": "Виберіть справу, щоб виконати пошук",
   "Enter a phone number to lookup": "Введіть номер телефону для пошуку",
-  "No cases yet — create one to start investigating": "Справ ще немає — створіть одну, щоб розпочати розслідування"
+  "No cases yet — create one to start investigating": "Справ ще немає — створіть одну, щоб розпочати розслідування",
+  "Confirm": "Підтвердити",
+  "Case name": "Назва справи",
+  "Delete case \"{name}\"?": "Видалити справу «{name}»?"
 }

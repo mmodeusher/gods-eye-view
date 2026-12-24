@@ -2,6 +2,7 @@ import { Fragment, h, render } from 'vue';
 import { t } from '../i18n/index.js';
 import UiButton from './kit/UiButton.vue';
 import UiChip from './kit/UiChip.vue';
+import UiDialog from './kit/UiDialog.vue';
 import { followPanelState } from './rail/panelState.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { UiLifetime } from './uiLifetime.js';
@@ -35,6 +36,10 @@ export class CaseManagementPanel {
     this._phoneStatusIsResult = false;
     // The active case the list last drew, to notice a switch.
     this._renderedActiveCaseId = null;
+    // The open kit dialog, or null: { mode: 'create' } names a new case,
+    // { mode: 'delete', caseId, name } confirms a delete. The dialog host
+    // holds one UiDialog at a time.
+    this._dialog = null;
 
     this._createElements();
   }
@@ -125,12 +130,7 @@ export class CaseManagementPanel {
             border: '1px solid #397080',
             cursor: 'pointer',
           },
-          onClick: () => {
-            const name = prompt('Enter case name:');
-            if (name) {
-              this.caseManager.createCase(name);
-            }
-          },
+          onClick: () => this._openCreateDialog(),
         },
         () => t('New Case'),
       ),
@@ -141,6 +141,12 @@ export class CaseManagementPanel {
     inner.appendChild(content);
     this._panel.appendChild(glow);
     this._panel.appendChild(inner);
+
+    // The kit dialog host: the New Case and delete-confirm dialogs each
+    // render here as one UiDialog. It stays empty while no dialog is open.
+    this._dialogHost = document.createElement('div');
+    this._dialogHost.className = 'case-dialog-host';
+    this._panel.appendChild(this._dialogHost);
 
     this._listContainer = listContainer;
     this._collapseBtn = header.querySelector('.panel-collapse-btn');
@@ -155,6 +161,149 @@ export class CaseManagementPanel {
         this._panel,
       ),
     );
+  }
+
+  /**
+   * The kit dialogs that replace the browser prompt()/confirm() they used to
+   * be: naming a new case and confirming a delete. One dialog host holds a
+   * single UiDialog, drawn as one render() per dialog with the buttons riding
+   * in one fragment — a render() per button would replace the last. The owner
+   * decides what a dismiss means and closes the dialog itself, per UiDialog's
+   * contract (open/dismiss/browserClose).
+   * @private
+   */
+  _openCreateDialog() {
+    this._dialog = { mode: 'create' };
+    this._renderDialog();
+  }
+
+  /**
+   * @param {import('../../investigation/caseManager.js').Case} caseData
+   * @private
+   */
+  _openDeleteDialog(caseData) {
+    this._dialog = {
+      mode: 'delete',
+      caseId: caseData.id,
+      name: caseData.name,
+    };
+    this._renderDialog();
+  }
+
+  _closeDialog() {
+    this._dialog = null;
+    this._renderDialog();
+  }
+
+  /**
+   * Draw the open dialog into the host, or clear the host when none is open.
+   * @private
+   */
+  _renderDialog() {
+    if (!this._dialog) {
+      render(null, this._dialogHost);
+      return;
+    }
+    const dialog = this._dialog;
+    const creating = dialog.mode === 'create';
+    const title = creating
+      ? t('New Case')
+      : t('Delete case "{name}"?', { name: dialog.name });
+    const actions = [
+      h(
+        UiButton,
+        {
+          class: 'case-dialog-confirm',
+          variant: 'action',
+          size: 'compact',
+          label: t('Confirm'),
+          onClick: () => this._confirmDialog(),
+        },
+        () => t('Confirm'),
+      ),
+      h(
+        UiButton,
+        {
+          class: 'case-dialog-cancel',
+          variant: 'action',
+          size: 'compact',
+          label: t('Cancel'),
+          onClick: () => this._closeDialog(),
+        },
+        () => t('Cancel'),
+      ),
+    ];
+    render(
+      h(
+        UiDialog,
+        {
+          class: 'case-dialog',
+          open: true,
+          'aria-label': title,
+          style: {
+            backgroundColor: '#0a1a20',
+            color: '#e3faff',
+            border: '1px solid #397080',
+            borderRadius: '6px',
+            padding: '16px',
+            width: 'min(360px, calc(100vw - 32px))',
+          },
+          onDismiss: () => this._closeDialog(),
+          onBrowserClose: () => this._closeDialog(),
+        },
+        () => [
+          h('h2', { class: 'case-dialog__title' }, title),
+          ...(creating
+            ? [
+                h('input', {
+                  class: 'case-name-input',
+                  type: 'text',
+                  placeholder: t('Case name'),
+                  'aria-label': t('Case name'),
+                  style: {
+                    display: 'block',
+                    boxSizing: 'border-box',
+                    width: '100%',
+                    padding: '6px 8px',
+                    margin: '10px 0',
+                    backgroundColor: '#10242e',
+                    color: '#e3faff',
+                    border: '1px solid #397080',
+                    borderRadius: '4px',
+                    fontSize: '12px',
+                  },
+                  onKeydown: (e) => {
+                    if (e.key === 'Enter') this._confirmDialog();
+                  },
+                }),
+              ]
+            : []),
+          h(Fragment, null, actions),
+        ],
+      ),
+      this._dialogHost,
+    );
+  }
+
+  /**
+   * Confirm the open dialog: create the named case, or delete the confirmed
+   * one. An empty name creates nothing and keeps the dialog open.
+   * @private
+   */
+  _confirmDialog() {
+    const dialog = this._dialog;
+    if (!dialog) return;
+    if (dialog.mode === 'create') {
+      const name = this._dialogHost
+        .querySelector('.case-name-input')
+        ?.value.trim();
+      if (!name) return;
+      this.caseManager.createCase(name);
+      this._closeDialog();
+    } else if (dialog.mode === 'delete') {
+      this.caseManager.deleteCase(dialog.caseId);
+      this._closeDialog();
+    }
   }
 
   /**
@@ -678,11 +827,7 @@ export class CaseManagementPanel {
               },
               onClick: (e) => {
                 e.stopPropagation(); // Prevent triggering case selection
-                if (
-                  confirm(`Are you sure you want to delete case "${c.name}"?`)
-                ) {
-                  this.caseManager.deleteCase(c.id);
-                }
+                this._openDeleteDialog(c);
               },
             },
             () => t('Delete'),

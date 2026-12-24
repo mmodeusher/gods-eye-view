@@ -7158,7 +7158,8 @@
       "src/ui/caseManagementPresentation.js",
       "src/ui/investigationWorkbench.js",
       "src/ui/stores/investigation.js",
-      "src/ui/kit/UiChip.vue"
+      "src/ui/kit/UiChip.vue",
+      "src/ui/kit/UiDialog.vue"
     ],
     "external": [
       "@jtarrio/signals",

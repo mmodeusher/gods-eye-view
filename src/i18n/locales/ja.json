@@ -5383,5 +5383,8 @@
   },
   "Select a case to run a lookup": "照会を実行するケースを選択してください",
   "Enter a phone number to lookup": "電話番号を入力して検索してください",
-  "No cases yet — create one to start investigating": "ケースがまだありません — 1つ作成して調査を始めてください"
+  "No cases yet — create one to start investigating": "ケースがまだありません — 1つ作成して調査を始めてください",
+  "Confirm": "確認",
+  "Case name": "ケース名",
+  "Delete case \"{name}\"?": "ケース「{name}」を削除しますか？"
 }

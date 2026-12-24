@@ -5755,5 +5755,8 @@
   },
   "Select a case to run a lookup": "בחר תיק כדי להריץ בדיקה",
   "Enter a phone number to lookup": "הזן מספר טלפון לבדיקה",
-  "No cases yet — create one to start investigating": "אין תיקים עדיין — צור אחד כדי להתחיל בחקירה"
+  "No cases yet — create one to start investigating": "אין תיקים עדיין — צור אחד כדי להתחיל בחקירה",
+  "Confirm": "אישור",
+  "Case name": "שם התיק",
+  "Delete case \"{name}\"?": "למחוק את התיק \"{name}\"?"
 }

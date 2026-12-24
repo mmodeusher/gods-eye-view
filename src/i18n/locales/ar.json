@@ -6313,5 +6313,8 @@
   },
   "Select a case to run a lookup": "حدّد قضية لإجراء بحث",
   "Enter a phone number to lookup": "أدخل رقم الهاتف للبحث فيه",
-  "No cases yet — create one to start investigating": "لا توجد قضايا بعد — أنشئ واحدة لبدء التحري"
+  "No cases yet — create one to start investigating": "لا توجد قضايا بعد — أنشئ واحدة لبدء التحري",
+  "Confirm": "تأكيد",
+  "Case name": "اسم القضية",
+  "Delete case \"{name}\"?": "حذف القضية «{name}»؟"
 }
