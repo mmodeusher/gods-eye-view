@@ -586,25 +586,306 @@ export function getPhoneNumberLocalTime(phoneNumber, date = new Date()) {
 }
 
 /**
- * Find annotations that match a phone number in a case
+ * Normalize a phone string into a deterministic comparison key for case
+ * matching. Two spellings of the same number produce the same key:
+ * E.164, international and national formats canonicalize through
+ * libphonenumber-js when the input carries a "+", and a bare NANP run
+ * (10 digits, or 11 starting with country code 1) canonicalizes to its 10
+ * national digits. Returns null when the input holds fewer than 7 digits.
+ *
+ * @param {unknown} input - Raw phone number string
+ * @returns {string | null} Digits-only comparison key, or null
+ */
+export function normalizePhoneNumberForMatch(input) {
+  const raw = String(input ?? '').trim();
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 7) return null;
+
+  if (raw.startsWith('+')) {
+    // International (or NANP with +): canonicalize through libphonenumber-js
+    // so "+1 (512) 555-0123" and "+15125550123" collapse to the same key.
+    // Validity is irrelevant here — matching compares numbers, and an
+    // unknown area code is still the same number.
+    try {
+      const phone = parseInternational(raw);
+      const e164Digits = phone.format('E.164').replace(/\D/g, '');
+      if (e164Digits) return stripNanpCountryCode(e164Digits);
+    } catch {
+      /* unparseable with +: fall back to the bare digit run */
+    }
+    return stripNanpCountryCode(digits);
+  }
+
+  // No "+": NANP convention — an 11-digit run starting with 1 carries the
+  // country code; strip it so the key is the 10 national digits.
+  return stripNanpCountryCode(digits);
+}
+
+/**
+ * NANP numbers are keyed by their 10 national digits so the same number
+ * matches with or without the country code. Only an 11-digit run starting
+ * with 1 qualifies (country code 1 = the single NANP plan); other country
+ * codes are kept, since 10-digit runs are not unique across the world.
+ * @param {string} digits
+ * @returns {string}
+ */
+function stripNanpCountryCode(digits) {
+  return digits.length === 11 && digits.startsWith('1')
+    ? digits.slice(1)
+    : digits;
+}
+
+/**
+ * Compare two normalized keys. Exact identity is a high-confidence match;
+ * one key being a trailing-digit suffix of the other (e.g. a 7-digit local
+ * number against a full number) is an honest partial match. Anything else
+ * — including a different number sharing an area code — does not match.
+ *
+ * @param {string | null} targetKey - Normalized key of the searched number
+ * @param {string | null} candidateKey - Normalized key of the found number
+ * @returns {{ matchType: 'exact' | 'partial', score: number, confidence: 'high' | 'medium', reason: string } | null}
+ */
+export function comparePhoneMatchKeys(targetKey, candidateKey) {
+  if (!targetKey || !candidateKey) return null;
+  if (targetKey === candidateKey) {
+    return {
+      matchType: 'exact',
+      score: 1,
+      confidence: 'high',
+      reason: 'Identical after normalization',
+    };
+  }
+  const [shorter, longer] =
+    targetKey.length <= candidateKey.length
+      ? [targetKey, candidateKey]
+      : [candidateKey, targetKey];
+  if (shorter.length >= 7 && longer.endsWith(shorter)) {
+    return {
+      matchType: 'partial',
+      score: 0.5,
+      confidence: 'medium',
+      reason: `Shares trailing ${shorter.length} digits`,
+    };
+  }
+  return null;
+}
+
+/** Phone-shaped tokens inside free text (digits, spaces, dashes, dots, parens). */
+const PHONE_TOKEN_PATTERN = /\+?\d[\d\s().\-]{5,}\d/g;
+
+/**
+ * Extract phone-shaped tokens from free text, keeping only runs with at
+ * least 7 digits. Deterministic and conservative: a token is only reported
+ * when it actually looks like a number.
+ * @param {unknown} text
+ * @returns {string[]}
+ */
+function extractPhoneTokens(text) {
+  const tokens = String(text ?? '').match(PHONE_TOKEN_PATTERN) ?? [];
+  return tokens
+    .map((token) => token.trim())
+    .filter((token) => token.replace(/\D/g, '').length >= 7);
+}
+
+/**
+ * Collect the phone-number candidates stored in a persisted annotation
+ * extension: the structured metadata fields first, then phone-shaped tokens
+ * scanned from the free-text fields. Every candidate is reported verbatim —
+ * nothing is invented.
+ * @param {import('../types.js').OSINTAnnotationExtension} extension
+ * @returns {Array<{ field: string, value: string }>}
+ */
+function collectPhoneCandidates(extension) {
+  const metadata = extension?.metadata;
+  if (!metadata || typeof metadata !== 'object') return [];
+  const candidates = [];
+  const push = (field, value) => {
+    if (typeof value === 'string' && value.trim()) {
+      candidates.push({ field, value: value.trim() });
+    }
+  };
+  push('metadata.phoneNumber', metadata.phoneNumber);
+  push('metadata.parsed.e164', metadata.parsed?.e164);
+  push('metadata.parsed.national', metadata.parsed?.national);
+  for (const field of ['text', 'note', 'raw', 'label']) {
+    const value = metadata[field];
+    if (typeof value === 'string') {
+      for (const token of extractPhoneTokens(value)) {
+        candidates.push({ field: `metadata.${field}`, value: token });
+      }
+    }
+  }
+  return candidates;
+}
+
+/**
+ * @typedef {Object} PhoneMatchResult
+ * @property {string} annotationId - ID of the matching annotation
+ * @property {string} caseId - Case the annotation belongs to
+ * @property {string} matchField - Which metadata field held the number
+ * @property {string} matchedValue - The stored value that matched (verbatim)
+ * @property {'exact' | 'partial'} matchType - Identity or trailing-digit match
+ * @property {number} score - 1 (exact) or 0.5 (partial)
+ * @property {'high' | 'medium'} confidence - Maps from matchType
+ * @property {string} reason - Human-readable scoring reason
+ */
+
+/**
+ * @typedef {Object} PhoneCaseMatch
+ * @property {string} caseId - Matched case ID
+ * @property {string} caseName - Matched case name
+ * @property {number} matchCount - Matching annotations in the case
+ * @property {number} bestScore - Highest match score in the case
+ * @property {PhoneMatchResult[]} matches - Scored matches, best first
+ */
+
+/**
+ * Whether the injected case backend can actually answer a match search.
+ * @param {Object} [context]
+ * @param {import('../caseManager.js').CaseManager} [context.caseManager]
+ * @param {import('../annotationPersistence.js').AnnotationPersistence} [context.annotationPersistence]
+ * @returns {boolean}
+ */
+function isMatchingBackend({ caseManager, annotationPersistence } = {}) {
+  return Boolean(
+    caseManager &&
+    typeof caseManager.getCase === 'function' &&
+    typeof caseManager.listCases === 'function' &&
+    annotationPersistence &&
+    typeof annotationPersistence.get === 'function',
+  );
+}
+
+/**
+ * Match a phone number against the annotations of one case. Deterministic:
+ * stored candidates are normalized and compared key-by-key; only real
+ * identity or trailing-digit overlap is reported.
  * @param {string} phoneNumber - Phone number to search for
  * @param {string} caseId - Case ID to search in
- * @returns {Promise<MatchResult[]>}
+ * @param {Object} [context] - Backend context
+ * @param {import('../caseManager.js').CaseManager} [context.caseManager]
+ * @param {import('../annotationPersistence.js').AnnotationPersistence} [context.annotationPersistence]
+ * @returns {PhoneMatchResult[]}
  */
-export async function findPhoneMatchesInCase(phoneNumber, caseId) {
-  // This would be implemented by integrating with the case management system
-  // For now, returning empty array as placeholder
-  // In a real implementation, this would:
-  // 1. Query the case's annotations
-  // 2. Search for phone numbers in annotation metadata
-  // 3. Return matches with confidence levels and context
+function matchPhoneInCaseAnnotations(phoneNumber, caseId, context = {}) {
+  if (!isMatchingBackend(context)) {
+    console.warn(
+      '[findPhoneMatchesInCase] No case backend (caseManager + ' +
+        'annotationPersistence) provided — reporting no matches',
+    );
+    return [];
+  }
+  const investigationCase = context.caseManager.getCase(caseId);
+  if (!investigationCase) {
+    console.warn(`[findPhoneMatchesInCase] Case not found: ${caseId}`);
+    return [];
+  }
+  const targetKey = normalizePhoneNumberForMatch(phoneNumber);
+  if (!targetKey) {
+    console.warn(
+      '[findPhoneMatchesInCase] Input has no comparable phone digits:',
+      phoneNumber,
+    );
+    return [];
+  }
 
+  const matches = [];
+  for (const annotationId of investigationCase.annotationIds ?? []) {
+    const extension = context.annotationPersistence.get(annotationId);
+    if (!extension) continue;
+    for (const candidate of collectPhoneCandidates(extension)) {
+      const comparison = comparePhoneMatchKeys(
+        targetKey,
+        normalizePhoneNumberForMatch(candidate.value),
+      );
+      if (comparison) {
+        matches.push({
+          annotationId,
+          caseId,
+          matchField: candidate.field,
+          matchedValue: candidate.value,
+          ...comparison,
+        });
+        break; // one match per annotation; the first candidate that hits
+      }
+    }
+  }
+  return matches.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * Find annotations that match a phone number in a case. Real matching
+ * against AnnotationPersistence/CaseManager (plan Phase 3): stored numbers
+ * are normalized and compared across formats — E.164, national and
+ * international spellings of the same number match; different numbers do
+ * not. Without an injected backend the honest answer is an empty list.
+ *
+ * @param {string} phoneNumber - Phone number to search for
+ * @param {string} caseId - Case ID to search in
+ * @param {Object} [context] - Backend context
+ * @param {import('../caseManager.js').CaseManager} [context.caseManager]
+ * @param {import('../annotationPersistence.js').AnnotationPersistence} [context.annotationPersistence]
+ * @returns {Promise<PhoneMatchResult[]>} Scored matches, best first
+ */
+export async function findPhoneMatchesInCase(
+  phoneNumber,
+  caseId,
+  context = {},
+) {
   console.log(
     `[findPhoneMatchesInCase] Searching for phone ${phoneNumber} in case ${caseId}`,
   );
+  return matchPhoneInCaseAnnotations(phoneNumber, caseId, context);
+}
 
-  // Placeholder implementation - would integrate with actual case management system
-  return [];
+/**
+ * Match a phone number against every case in the workspace and rank the
+ * cases by their best match score (deterministic; highest first, ties broken
+ * by match count then case name). Cases with no match are omitted — an
+ * honest empty array when nothing matches anywhere.
+ *
+ * @param {string} phoneNumber - Phone number to search for
+ * @param {Object} [context] - Backend context (see {@link findPhoneMatchesInCase})
+ * @returns {Promise<PhoneCaseMatch[]>} Ranked case matches
+ */
+export async function findPhoneMatchesAcrossCases(phoneNumber, context = {}) {
+  console.log(
+    `[findPhoneMatchesAcrossCases] Searching for phone ${phoneNumber} across cases`,
+  );
+  if (!isMatchingBackend(context)) {
+    console.warn(
+      '[findPhoneMatchesAcrossCases] No case backend provided — ' +
+        'reporting no matches',
+    );
+    return [];
+  }
+  const targetKey = normalizePhoneNumberForMatch(phoneNumber);
+  if (!targetKey) return [];
+
+  const ranked = [];
+  for (const investigationCase of context.caseManager.listCases()) {
+    const matches = matchPhoneInCaseAnnotations(
+      phoneNumber,
+      investigationCase.id,
+      context,
+    );
+    if (matches.length === 0) continue;
+    ranked.push({
+      caseId: investigationCase.id,
+      caseName: investigationCase.name,
+      matchCount: matches.length,
+      bestScore: Math.max(...matches.map((match) => match.score)),
+      matches,
+    });
+  }
+  ranked.sort(
+    (a, b) =>
+      b.bestScore - a.bestScore ||
+      b.matchCount - a.matchCount ||
+      a.caseName.localeCompare(b.caseName),
+  );
+  return ranked;
 }
 
 /**
@@ -634,9 +915,16 @@ export async function getCarrierInfo(phoneNumber) {
  * Enhanced phone number correlation with case data
  * @param {string} phoneNumber - Phone number to correlate
  * @param {string} caseId - Case ID for correlation
+ * @param {Object} [context] - Backend context for annotation matching
+ *   (see {@link findPhoneMatchesInCase}); without it the annotation match
+ *   list is honestly empty.
  * @returns {Promise<PhoneCorrelationResult>}
  */
-export async function correlatePhoneWithCase(phoneNumber, caseId) {
+export async function correlatePhoneWithCase(
+  phoneNumber,
+  caseId,
+  context = {},
+) {
   // Get the basic phone OSINT data
   const osintData = resolvePhoneOSINT(phoneNumber, { caseId });
 
@@ -645,7 +933,7 @@ export async function correlatePhoneWithCase(phoneNumber, caseId) {
   }
 
   // Find matching annotations in the case
-  const matches = await findPhoneMatchesInCase(phoneNumber, caseId);
+  const matches = await findPhoneMatchesInCase(phoneNumber, caseId, context);
 
   // Get carrier information
   const carrierInfo = await getCarrierInfo(phoneNumber);
@@ -670,6 +958,9 @@ export default {
   isTollFree,
   isPremiumRate,
   getPhoneNumberLocalTime,
+  normalizePhoneNumberForMatch,
+  comparePhoneMatchKeys,
   findPhoneMatchesInCase,
+  findPhoneMatchesAcrossCases,
   getCarrierInfo,
 };

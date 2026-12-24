@@ -116,6 +116,105 @@ test('suggestLeads falls back to rule-based leads when absent', async () => {
   assert.equal(result.text, result.data.leads.join('\n'));
 });
 
+// ── Phone fallback templates (Phase 3): grounded, never invented ─────────────
+
+const intlPhoneResult = {
+  phoneNumber: '+442071838750',
+  parsed: {
+    isValid: true,
+    e164: '+442071838750',
+    national: '020 7183 8750',
+    countryCode: 'GB',
+    type: 'valid',
+    carrierType: 'unknown',
+  },
+  geolocation: null,
+  carrier: { type: 'unknown', note: 'Estimated based on numbering patterns.' },
+  timestamp: '2026-12-23T00:00:00.000Z',
+};
+
+const tzPhoneResult = {
+  phoneNumber: '512-555-0123',
+  parsed: { isValid: true, e164: '+15125550123', national: '(512) 555-0123', areaCode: '512', type: 'valid' },
+  geolocation: {
+    areaCode: '512',
+    city: 'Austin',
+    state: 'TX',
+    primaryTimezone: { name: 'America/Chicago', abbreviation: 'CST', utcOffset: -6 },
+  },
+  carrier: { type: 'voip' },
+};
+
+test('phone summarize fallback names the numbering plan for intl numbers', async () => {
+  const ai = createOsintAi({ client: stubClient(unavailable) });
+  const result = await ai.summarizeHits({ kind: 'phone', result: intlPhoneResult });
+  assert.equal(result.ai, false);
+  assert.match(result.text, /\+442071838750/);
+  assert.match(result.text, /GB numbering plan/);
+  // Honest caveat: the carrier estimate is not a fact.
+  assert.match(result.text, /needs a carrier-database lookup/);
+});
+
+test('phone summarize fallback reports the primary timezone when known', async () => {
+  const ai = createOsintAi({ client: stubClient(unavailable) });
+  const result = await ai.summarizeHits({ kind: 'phone', result: tzPhoneResult });
+  assert.equal(result.ai, false);
+  assert.match(result.text, /America\/Chicago/);
+});
+
+test('phone fallbacks never invent carriers, owners, or social accounts', async () => {
+  const ai = createOsintAi({ client: stubClient(unavailable) });
+  const summary = await ai.summarizeHits({ kind: 'phone', result: phoneResult });
+  const leads = await ai.suggestLeads({ kind: 'phone', result: phoneResult });
+  const text = `${summary.text}\n${leads.text}`;
+  for (const banned of [
+    'Verizon',
+    'AT&T',
+    'T-Mobile',
+    'Sprint',
+    '@',
+    'facebook',
+    'instagram',
+    'twitter',
+    'linkedin',
+    'owner',
+    'name:',
+  ]) {
+    assert.ok(!text.includes(banned), `invented field leaked: ${banned}`);
+  }
+});
+
+test('phone leads carry verification hints for carrier, timezone, and intl numbers', async () => {
+  const ai = createOsintAi({ client: stubClient(unavailable) });
+  const tzLeads = await ai.suggestLeads({ kind: 'phone', result: tzPhoneResult });
+  assert.equal(tzLeads.ai, false);
+  assert.ok(tzLeads.data.leads.some((lead) => lead.includes('America/Chicago')));
+  assert.ok(tzLeads.data.leads.some((lead) => lead.includes('voip') && lead.includes('numbering patterns')));
+
+  const intlLeads = await ai.suggestLeads({ kind: 'phone', result: intlPhoneResult });
+  assert.ok(intlLeads.data.leads.some((lead) => lead.includes('GB') && lead.includes('unverified offline')));
+});
+
+test('phone leads reflect case matches when the result carries them', async () => {
+  const ai = createOsintAi({ client: stubClient(unavailable) });
+  const withMatches = {
+    ...phoneResult,
+    annotationMatches: [{ annotationId: 'ann-1', matchType: 'exact', score: 1 }],
+  };
+  const leads = await ai.suggestLeads({ kind: 'phone', result: withMatches });
+  assert.ok(leads.data.leads.some((lead) => lead.includes('1 matching annotation')));
+});
+
+test('phone leads for an invalid number are format re-checks', async () => {
+  const ai = createOsintAi({ client: stubClient(unavailable) });
+  const leads = await ai.suggestLeads({
+    kind: 'phone',
+    result: { phoneNumber: 'abc', parsed: { isValid: false }, error: 'Invalid phone number' },
+  });
+  assert.equal(leads.ai, false);
+  assert.ok(leads.data.leads.some((lead) => /re-check the number format/i.test(lead)));
+});
+
 // ── correlateEntities ────────────────────────────────────────────────────────
 
 test('correlateEntities falls back to a bullet list of reasons', async () => {

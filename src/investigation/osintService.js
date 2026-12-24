@@ -16,6 +16,7 @@ import {
   formatPhoneNumber,
   getPhoneNumberLocalTime,
   findPhoneMatchesInCase,
+  findPhoneMatchesAcrossCases,
   getCarrierInfo,
 } from './osint/phone.js';
 import {
@@ -720,13 +721,32 @@ export class OSINTService {
   }
 
   /**
-   * Find annotations that match a phone number in a case
+   * Find annotations that match a phone number in a case. Real matching
+   * against the injected AnnotationPersistence/CaseManager backends
+   * (plan Phase 3): normalized number comparisons across formats, scored
+   * matches. Without backends the honest answer is an empty list.
    * @param {string} phoneNumber - Phone number to search for
    * @param {string} caseId - Case ID to search in
-   * @returns {Promise<MatchResult[]>}
+   * @returns {Promise<import('./osint/phone.js').PhoneMatchResult[]>}
    */
   async findPhoneMatchesInCase(phoneNumber, caseId) {
-    return await findPhoneMatchesInCase(phoneNumber, caseId);
+    return await findPhoneMatchesInCase(phoneNumber, caseId, {
+      caseManager: this.caseManager,
+      annotationPersistence: this.annotationPersistence,
+    });
+  }
+
+  /**
+   * Match a phone number against every case in the workspace, ranked by
+   * best match score. Deterministic local matching; no matches → [].
+   * @param {string} phoneNumber - Phone number to search for
+   * @returns {Promise<import('./osint/phone.js').PhoneCaseMatch[]>}
+   */
+  async findPhoneMatchesAcrossCases(phoneNumber) {
+    return await findPhoneMatchesAcrossCases(phoneNumber, {
+      caseManager: this.caseManager,
+      annotationPersistence: this.annotationPersistence,
+    });
   }
 
   /**
@@ -754,8 +774,8 @@ export class OSINTService {
       const carrierInfo = await getCarrierInfo(phoneNumber);
       result.carrier = carrierInfo;
 
-      // Find matches in case
-      const matches = await findPhoneMatchesInCase(phoneNumber, caseId);
+      // Find matches in case (real matching against the injected backends)
+      const matches = await this.findPhoneMatchesInCase(phoneNumber, caseId);
       result.annotationMatches = matches;
     }
 

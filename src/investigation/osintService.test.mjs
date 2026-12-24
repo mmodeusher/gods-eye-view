@@ -5,6 +5,8 @@ import {
   OSINTService,
   createDefaultOSINTService,
 } from './osintService.js';
+import { CaseManager } from './caseManager.js';
+import { AnnotationPersistence } from './annotationPersistence.js';
 import { DEFAULT_MODEL } from './osint/ai/localModelClient.js';
 
 /** A Map-backed localStorage for one test. */
@@ -466,4 +468,102 @@ test('AI tasks use the default model when the config names a heretic variant', a
   assert.equal(summary.ai, true);
   assert.equal(chatCalls.length, 1);
   assert.equal(chatCalls[0].model, DEFAULT_MODEL);
+});
+
+// ── Phase 3: real case matching wired through the service ────────────────────
+
+test('service phone case matching uses the injected case backends', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const caseManager = new CaseManager();
+  const annotationPersistence = new AnnotationPersistence(caseManager);
+  const service = new OSINTService({
+    resolver: stubResolver({ success: true, type: 'phone' }),
+    caseManager,
+    annotationPersistence,
+  });
+
+  const exactCase = caseManager.createCase('Exact case');
+  const partialCase = caseManager.createCase('Partial case');
+  const otherCase = caseManager.createCase('Unrelated case');
+  const store = (caseId, annotationId, phoneNumber) => {
+    annotationPersistence.persist(annotationId, {
+      caseId,
+      source: 'manual',
+      metadata: { type: 'phone_osint', phoneNumber },
+      isPersistent: true,
+    });
+    caseManager.addAnnotationToCase(caseId, annotationId);
+  };
+  store(exactCase.id, 'ann-1', '(512) 555-0123');
+  store(partialCase.id, 'ann-2', '555-0123');
+  store(otherCase.id, 'ann-3', '(212) 555-0100');
+
+  // Same number, different format: exact match through the service.
+  const matches = await service.findPhoneMatchesInCase(
+    '+1 (512) 555-0123',
+    exactCase.id,
+  );
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].annotationId, 'ann-1');
+  assert.equal(matches[0].matchType, 'exact');
+
+  // A different number: honest empty result.
+  const none = await service.findPhoneMatchesInCase(
+    '+15125559999',
+    exactCase.id,
+  );
+  assert.deepEqual(none, []);
+
+  // Across cases: ranked by best score, unrelated case omitted.
+  const ranked = await service.findPhoneMatchesAcrossCases(
+    '+1 (512) 555-0123',
+  );
+  assert.deepEqual(
+    ranked.map((entry) => entry.caseId),
+    [exactCase.id, partialCase.id],
+  );
+  assert.equal(ranked[0].bestScore, 1);
+  assert.equal(ranked[1].bestScore, 0.5);
+});
+
+test('service phone case matching without backends is honestly empty', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  assert.deepEqual(await service.findPhoneMatchesInCase('+15125550123', 'x'), []);
+  assert.deepEqual(await service.findPhoneMatchesAcrossCases('+15125550123'), []);
+});
+
+test('investigate withAi falls back to grounded phone templates when the model is absent', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  let fetchCalls = 0;
+  const service = new OSINTService({
+    resolver: stubResolver({
+      success: true,
+      type: 'phone',
+      parsed: { isValid: true, e164: '+15125550123', national: '(512) 555-0123' },
+      geolocation: { areaCode: '512', city: 'Austin', state: 'TX' },
+      carrier: { type: 'mobile' },
+    }),
+    fetchImpl: async () => {
+      fetchCalls++;
+      throw new Error('Failed to fetch'); // aiStatus: absent
+    },
+  });
+
+  const result = await service.investigate('+15125550123', { withAi: true });
+  assert.ok(fetchCalls > 0, 'the model is attempted, then abandoned');
+  assert.equal(result.summary.ai, false);
+  assert.match(result.summary.text, /\+15125550123/);
+  assert.match(result.summary.text, /Austin, TX/);
+  // Grounded leads: carrier verification hint, no invented facts.
+  assert.ok(result.leads.some((lead) => lead.includes('mobile')));
+  for (const banned of ['Verizon', 'AT&T', 'T-Mobile', '@']) {
+    assert.ok(
+      !`${result.summary.text}\n${result.leads.join('\n')}`.includes(banned),
+      `invented field leaked: ${banned}`,
+    );
+  }
 });
