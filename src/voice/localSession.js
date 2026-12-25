@@ -8,7 +8,9 @@
  * card are identical to the cloud providers' — with no API key and no cloud
  * account. Speech input is the browser's built-in recognition (Web Speech)
  * and speech output is its synthesis; where either is absent the session says
- * so honestly and typed commands keep working.
+ * so honestly and typed commands keep working. A microphone preflight runs
+ * before recognition starts, so a refused microphone and a refused speech
+ * service are worded apart — the mic is never blamed for the service.
  *
  * Nothing here phones home: the endpoint and model are user-configured and
  * default to loopback. The model name passes the project policy filter
@@ -50,6 +52,12 @@ const NO_MICROPHONE = msg(
 // The same catalog entry the cloud providers word for a denied microphone.
 const MIC_DENIED = msg(
   'Microphone permission was denied. Allow microphone access and try again.',
+);
+// The microphone preflight below proved the mic fine a moment ago, so a
+// speech service that then refuses is the service's failure, not the mic's:
+// this message names it instead of blaming the microphone.
+const SPEECH_SERVICE_UNAVAILABLE = msg(
+  "This browser's speech-recognition service is unavailable. Typed commands still work.",
 );
 
 /**
@@ -106,6 +114,50 @@ function browserSpeechRecognition() {
 }
 
 /**
+ * The microphone preflight (the discipline geminiSession.js keeps): ask the
+ * browser for the microphone and release its tracks at once, so a failure
+ * names the thing that actually failed. A speech recognition that then
+ * refuses is a different failure from a microphone that refuses, and the
+ * wording must not confuse them.
+ *
+ * Resolves 'granted' when the browser hands the microphone over, 'denied'
+ * when the user or policy refuses it, 'no-microphone' when none exists, and
+ * 'unknown' when the browser has no getUserMedia to ask with (or the check
+ * fails some other way) — the caller then lets recognition decide for itself.
+ *
+ * @param {Object} [options]
+ * @param {Function} [options.getUserMedia] - Injectable surface.
+ * @returns {Promise<'granted' | 'denied' | 'no-microphone' | 'unknown'>}
+ */
+export async function checkMicrophone({ getUserMedia } = {}) {
+  const mediaDevices = globalThis.navigator?.mediaDevices;
+  const ask =
+    typeof getUserMedia === 'function'
+      ? getUserMedia
+      : typeof mediaDevices?.getUserMedia === 'function'
+        ? mediaDevices.getUserMedia.bind(mediaDevices)
+        : null;
+  if (!ask) return 'unknown';
+  let stream;
+  try {
+    stream = await ask({ audio: true });
+  } catch (error) {
+    const name = String(error?.name ?? '');
+    if (name === 'NotAllowedError') return 'denied';
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError')
+      return 'no-microphone';
+    return 'unknown';
+  }
+  // The check is over: release the microphone at once.
+  try {
+    for (const track of stream?.getTracks?.() ?? []) track.stop();
+  } catch {
+    /* Releasing is best effort; the answer already stands. */
+  }
+  return 'granted';
+}
+
+/**
  * One browser recognition session. `onFinal` receives each finished
  * transcript; `onEnd` fires whenever recognition stops (browser policy, a
  * dropped service), so the owner can keep listening while the session lives.
@@ -158,6 +210,8 @@ function defaultUtterance(text) {
  * @param {Function} [options.createUtterance] - Utterance factory.
  * @param {Object} [options.synthesis] - speechSynthesis-like surface.
  * @param {Function} [options.createStatus] - Presence prober factory.
+ * @param {Function} [options.checkMic] - Microphone preflight
+ *   (checkMicrophone by default): resolves what the microphone check found.
  * @returns {Object} The voice adapter.
  */
 export function createLocalSession({
@@ -172,6 +226,7 @@ export function createLocalSession({
   createUtterance = defaultUtterance,
   synthesis = globalThis.speechSynthesis,
   createStatus = createAiStatus,
+  checkMic = checkMicrophone,
   ...options
 } = {}) {
   const config = readLocalVoiceConfig(storage, { baseUrl, model });
@@ -278,6 +333,29 @@ export function createLocalSession({
         chat.start();
         return;
       }
+      // The microphone preflight runs before the speech service is asked: a
+      // refusal of the microphone and a refusal of the speech service are
+      // different failures, and the wording must name the one that happened.
+      let mic = 'unknown';
+      try {
+        mic = await checkMic();
+      } catch {
+        /* The check is best effort; recognition decides for itself. */
+      }
+      if (signal?.aborted || stopped) return;
+      if (mic === 'denied') {
+        emit({
+          type: 'state',
+          state: 'error',
+          detail: t(MIC_DENIED),
+          sourceDetail: MIC_DENIED,
+        });
+        return;
+      }
+      if (mic === 'no-microphone') {
+        sayStatus(NO_MICROPHONE);
+        return;
+      }
       let errorsSinceFinal = 0;
       recognition = createRecognition({
         lang: getLocale(),
@@ -290,12 +368,20 @@ export function createLocalSession({
         onError: (code) => {
           if (code === 'not-allowed' || code === 'service-not-allowed') {
             stopRecognition();
-            emit({
-              type: 'state',
-              state: 'error',
-              detail: t(MIC_DENIED),
-              sourceDetail: MIC_DENIED,
-            });
+            if (mic === 'granted') {
+              // The preflight proved the microphone fine a moment ago: the
+              // refusal is the speech-recognition service's, not the mic's.
+              sayStatus(SPEECH_SERVICE_UNAVAILABLE);
+            } else {
+              // The microphone could not be verified (the browser has no
+              // getUserMedia to ask with): keep the honest mic wording.
+              emit({
+                type: 'state',
+                state: 'error',
+                detail: t(MIC_DENIED),
+                sourceDetail: MIC_DENIED,
+              });
+            }
             return;
           }
           if (code === 'audio-capture') {

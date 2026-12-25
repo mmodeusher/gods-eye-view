@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createLocalProtocol } from './textProtocol.js';
 import {
+  checkMicrophone,
   createLocalSession,
   listLocalVoiceModels,
   readLocalVoiceConfig,
@@ -18,6 +19,12 @@ import {
 import { t } from '../i18n/index.js';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+// The English catalog text the session words its microphone failures with.
+const MIC_DENIED_SOURCE =
+  'Microphone permission was denied. Allow microphone access and try again.';
+const SPEECH_SERVICE_UNAVAILABLE_SOURCE =
+  "This browser's speech-recognition service is unavailable. Typed commands still work.";
 
 // ── The project policy filter (heretic models) ─────────────────────────────
 
@@ -375,4 +382,150 @@ test('a voice turn listens, commands the local brain, and speaks the reply', asy
   );
   session.stop();
   assert.equal(stopped, true, 'stopping releases the microphone');
+});
+
+// ── The microphone preflight ────────────────────────────────────────────────
+
+test('checkMicrophone tells a granted, denied and absent microphone apart', async () => {
+  // Granted: the browser hands the microphone over and its tracks are
+  // stopped at once — the check leaves nothing listening.
+  const stopped = [];
+  const granted = await checkMicrophone({
+    getUserMedia: async () => ({
+      getTracks: () => [{ stop: () => stopped.push(true) }],
+    }),
+  });
+  assert.equal(granted, 'granted');
+  assert.deepEqual(stopped, [true]);
+  // Denied: NotAllowedError is the microphone's own refusal.
+  const denied = await checkMicrophone({
+    getUserMedia: async () => {
+      throw Object.assign(new Error('refused'), { name: 'NotAllowedError' });
+    },
+  });
+  assert.equal(denied, 'denied');
+  // No microphone: NotFoundError.
+  const absent = await checkMicrophone({
+    getUserMedia: async () => {
+      throw Object.assign(new Error('none'), { name: 'NotFoundError' });
+    },
+  });
+  assert.equal(absent, 'no-microphone');
+  // Unverifiable: the browser has no getUserMedia to ask with.
+  assert.equal(await checkMicrophone({ getUserMedia: null }), 'unknown');
+  // An unreadable microphone is not claimed to be denied or absent.
+  const unreadable = await checkMicrophone({
+    getUserMedia: async () => {
+      throw Object.assign(new Error('busy'), { name: 'NotReadableError' });
+    },
+  });
+  assert.equal(unreadable, 'unknown');
+});
+
+test('a denied microphone is reported as the microphone own failure, before the speech service', async () => {
+  const events = [];
+  let askedRecognition = false;
+  const session = createLocalSession({
+    emit: (event) => events.push(event),
+    runAction: async () => ({ ok: true }),
+    createStatus: present,
+    checkMic: async () => 'denied',
+    createRecognition: () => {
+      askedRecognition = true;
+      return { start() {}, stop() {} };
+    },
+  });
+  await session.start({});
+  const error = events.find((event) => event.state === 'error');
+  assert.ok(error, 'the denied microphone is reported');
+  // The honest mic-denied wording stands, and the speech service is never
+  // asked after a refusal of the mic.
+  assert.equal(
+    error.detail,
+    t('Microphone permission was denied. Allow microphone access and try again.'),
+  );
+  assert.equal(error.sourceDetail, MIC_DENIED_SOURCE);
+  assert.equal(askedRecognition, false);
+  session.stop();
+});
+
+test('a granted microphone whose speech service refuses is worded as the service failure, not the microphone', async () => {
+  for (const code of ['not-allowed', 'service-not-allowed']) {
+    const events = [];
+    let hooks = null;
+    const session = createLocalSession({
+      emit: (event) => events.push(event),
+      runAction: async () => ({ ok: true }),
+      createStatus: present,
+      checkMic: async () => 'granted',
+      createRecognition: (settings) => {
+        hooks = settings;
+        return { start() {}, stop() {} };
+      },
+    });
+    await session.start({});
+    hooks.onError(code);
+    const error = events.find((event) => event.state === 'error');
+    assert.ok(error, `the ${code} refusal is reported`);
+    // The microphone was verified fine a moment ago: the message names the
+    // speech-recognition service and never the microphone.
+    assert.equal(
+      error.detail,
+      t(
+        "This browser's speech-recognition service is unavailable. Typed commands still work.",
+      ),
+    );
+    assert.equal(error.sourceDetail, SPEECH_SERVICE_UNAVAILABLE_SOURCE);
+    assert.doesNotMatch(error.detail, /microphone/i);
+    session.stop();
+  }
+});
+
+test('a missing microphone is reported before the speech service', async () => {
+  const events = [];
+  let askedRecognition = false;
+  const session = createLocalSession({
+    emit: (event) => events.push(event),
+    runAction: async () => ({ ok: true }),
+    createStatus: present,
+    checkMic: async () => 'no-microphone',
+    createRecognition: () => {
+      askedRecognition = true;
+      return { start() {}, stop() {} };
+    },
+  });
+  await session.start({});
+  const error = events.find((event) => event.state === 'error');
+  assert.ok(error, 'the missing microphone is reported');
+  assert.equal(
+    error.detail,
+    t('No microphone was found. Connect one, or type a command.'),
+  );
+  assert.equal(askedRecognition, false);
+  session.stop();
+});
+
+test('an unverifiable microphone keeps the honest mic wording for a refused speech service', async () => {
+  // No checkMic injected: Node has no mediaDevices, so the default preflight
+  // resolves 'unknown' and the session lets recognition decide for itself.
+  const events = [];
+  let hooks = null;
+  const session = createLocalSession({
+    emit: (event) => events.push(event),
+    runAction: async () => ({ ok: true }),
+    createStatus: present,
+    createRecognition: (settings) => {
+      hooks = settings;
+      return { start() {}, stop() {} };
+    },
+  });
+  await session.start({});
+  hooks.onError('service-not-allowed');
+  const error = events.find((event) => event.state === 'error');
+  assert.ok(error, 'the refusal is reported');
+  assert.equal(
+    error.detail,
+    t('Microphone permission was denied. Allow microphone access and try again.'),
+  );
+  session.stop();
 });

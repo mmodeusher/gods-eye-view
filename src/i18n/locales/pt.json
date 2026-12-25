@@ -5767,5 +5767,6 @@
   "Correlations": "Correlações",
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "Nenhum modelo local respondeu em {endpoint}. Inicie o runtime local e tente novamente.",
   "No microphone was found. Connect one, or type a command.": "Nenhum microfone foi encontrado. Conecte um, ou digite um comando.",
-  "This browser has no built-in speech recognition. Typed commands still work.": "Este navegador não tem reconhecimento de fala integrado. Comandos digitados ainda funcionam."
+  "This browser has no built-in speech recognition. Typed commands still work.": "Este navegador não tem reconhecimento de fala integrado. Comandos digitados ainda funcionam.",
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "O serviço de reconhecimento de fala deste navegador está indisponível. Comandos digitados ainda funcionam."
 }

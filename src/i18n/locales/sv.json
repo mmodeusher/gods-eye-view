@@ -5581,5 +5581,6 @@
   "Correlations": "Korrelationer",
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "Ingen lokal modell svarade på {endpoint}. Starta den lokala körningen och försök igen.",
   "No microphone was found. Connect one, or type a command.": "Hittade ingen mikrofon. Anslut en, eller skriv en kommando.",
-  "This browser has no built-in speech recognition. Typed commands still work.": "Den här webbläsaren har ingen inbyggd taligenkänning. Skrivna komandon fungerar fortfarande."
+  "This browser has no built-in speech recognition. Typed commands still work.": "Den här webbläsaren har ingen inbyggd taligenkänning. Skrivna komandon fungerar fortfarande.",
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "Taligenkänningstjänsten i den här webbläsaren är inte tillgänglig. Skrivna komandon fungerar fortfarande."
 }
