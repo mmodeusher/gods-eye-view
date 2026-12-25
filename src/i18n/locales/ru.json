@@ -5954,5 +5954,8 @@
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "Локальная модель не ответила по адресу {endpoint}. Запустите локальную среду и попробуйте ещё раз.",
   "No microphone was found. Connect one, or type a command.": "Микрофон не найден. Подключите его или введите команду.",
   "This browser has no built-in speech recognition. Typed commands still work.": "В этом браузере нет встроенного распознавания речи. Набранные команды по-прежнему работают.",
-  "This browser's speech-recognition service is unavailable. Typed commands still work.": "Служба распознавания речи в этом браузере недоступна. Набранные команды по-прежнему работают."
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "Служба распознавания речи в этом браузере недоступна. Набранные команды по-прежнему работают.",
+  "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "Загружается локальная речевая модель. При первом запуске она скачивается, после этого хранится на этом устройстве.",
+  "The local speech model could not load. Trying the browser speech recognition instead.": "Не удалось загрузить локальную речевую модель. Пробуем распознавание речи браузера вместо неё.",
+  "The local speech model stopped listening. Typed commands still work.": "Локальная речевая модель перестала слушать. Набранные команды по-прежнему работают."
 }

@@ -5768,5 +5768,8 @@
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "אף מודל מקומי לא ענה ב־{endpoint}. הפעל את סביבת ההרצה המקומית, ונסה שוב.",
   "No microphone was found. Connect one, or type a command.": "לא נמצא מיקרופון. חבר כזה, או הקלד פקודה.",
   "This browser has no built-in speech recognition. Typed commands still work.": "לדפדפן זה אין זיהוי דיבור מובנה. פקודות שהוקלדו עדיין עובדות.",
-  "This browser's speech-recognition service is unavailable. Typed commands still work.": "שירות זיהוי הדיבור של דפדפן זה אינו זמין. פקודות שהוקלדו עדיין עובדות."
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "שירות זיהוי הדיבור של דפדפן זה אינו זמין. פקודות שהוקלדו עדיין עובדות.",
+  "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "טוען את דגם הדיבור המקומי. בפעם הראשונה הוא מורד; אחריו הוא נשמר במכשיר הזה.",
+  "The local speech model could not load. Trying the browser speech recognition instead.": "דגם הדיבור המקומי לא יכול היה להיטען. מנסה את זיהוי הדיבור של הדפדפן במקומו.",
+  "The local speech model stopped listening. Typed commands still work.": "דגם הדיבור המקומי חדל להקשיב. פקודות שהוקלדו עדיין עובדות."
 }

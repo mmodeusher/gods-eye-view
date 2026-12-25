@@ -28,6 +28,16 @@ export function escapeFsDenyPath(path) {
 const REPO_ROOT_GLOB = escapeFsDenyPath(REPO_ROOT);
 
 /**
+ * The onnxruntime-web dist directory, for the alias below: the package's
+ * exports map does not expose its wasm binaries, and the local speech engine
+ * (src/voice/localWhisperAssets.js) serves them with the app rather than
+ * from a CDN, so speech-to-text never depends on a foreign host.
+ */
+const ORT_DIST_DIR = fileURLToPath(
+  new URL('../node_modules/onnxruntime-web/dist/', import.meta.url),
+);
+
+/**
  * Content-Security-Policy for every document the dev/preview server serves.
  * No inline script is permitted, and the only foreign script origins are the
  * three that the Bhote Koshi event's embedded media needs (YouTube, Facebook
@@ -231,6 +241,25 @@ export function createBrowserViteConfig({
         'mapillary-js',
         // Loaded on demand when a projected Shapefile is imported.
         'proj4',
+        // Loaded on demand when the local voice session listens: the local
+        // speech-to-text engine (src/voice/localWhisper.js) and the ONNX
+        // Runtime glue its WebGPU build imports.
+        '@huggingface/transformers',
+        'onnxruntime-web/webgpu',
+      ],
+    },
+    resolve: {
+      alias: [
+        // The local speech engine's wasm binaries (src/voice/localWhisperAssets.js):
+        // onnxruntime-web's exports map hides them, so the ids are pointed at
+        // the package's own dist files and bundled with the app. Only
+        // `onnxruntime-web/dist/<file>` ids are touched; every other import —
+        // including `onnxruntime-web/webgpu`, the glue the engine's library
+        // imports — resolves exactly as before.
+        {
+          find: /^onnxruntime-web\/dist\//,
+          replacement: `${ORT_DIST_DIR}/`,
+        },
       ],
     },
     server: {

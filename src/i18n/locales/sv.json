@@ -5582,5 +5582,8 @@
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "Ingen lokal modell svarade på {endpoint}. Starta den lokala körningen och försök igen.",
   "No microphone was found. Connect one, or type a command.": "Hittade ingen mikrofon. Anslut en, eller skriv en kommando.",
   "This browser has no built-in speech recognition. Typed commands still work.": "Den här webbläsaren har ingen inbyggd taligenkänning. Skrivna komandon fungerar fortfarande.",
-  "This browser's speech-recognition service is unavailable. Typed commands still work.": "Taligenkänningstjänsten i den här webbläsaren är inte tillgänglig. Skrivna komandon fungerar fortfarande."
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "Taligenkänningstjänsten i den här webbläsaren är inte tillgänglig. Skrivna komandon fungerar fortfarande.",
+  "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "Läser in den lokala talmodellen. Första gången laddas ned den; efter det är den sparad på den här enheten.",
+  "The local speech model could not load. Trying the browser speech recognition instead.": "Den lokala talmodellen kunde inte läsas in. Försöker med webbläsarens taligenkänning istället.",
+  "The local speech model stopped listening. Typed commands still work.": "Den lokala talmodellen slutade lyssna. Skrivna komandon fungerar fortfarande."
 }

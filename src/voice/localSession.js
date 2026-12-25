@@ -6,10 +6,12 @@
  * LM Studio, llama.cpp server) answers the same text turn loop the cloud text
  * chat uses (`textChat.js`), so voice controls, tool rounds and the result
  * card are identical to the cloud providers' — with no API key and no cloud
- * account. Speech input is the browser's built-in recognition (Web Speech)
- * and speech output is its synthesis; where either is absent the session says
- * so honestly and typed commands keep working. A microphone preflight runs
- * before recognition starts, so a refused microphone and a refused speech
+ * account. Speech input is the local Whisper engine (localWhisper.js — the
+ * ears are local too, and audio never leaves the device), with the browser's
+ * built-in recognition (Web Speech) as the fallback ear; speech output is the
+ * browser's synthesis. Where an ear is absent or fails the session says so
+ * honestly and typed commands keep working. A microphone preflight runs
+ * before any ear starts, so a refused microphone and a refused speech
  * service are worded apart — the mic is never blamed for the service.
  *
  * Nothing here phones home: the endpoint and model are user-configured and
@@ -23,6 +25,7 @@
 import { createTextChat } from './textChat.js';
 import { createLocalProtocol } from './textProtocol.js';
 import { createActionTools } from './actionSchemas.js';
+import { createLocalWhisper } from './localWhisper.js';
 import { createAiStatus } from '../investigation/osint/ai/aiStatus.js';
 import {
   createLocalModelClient,
@@ -58,6 +61,18 @@ const MIC_DENIED = msg(
 // this message names it instead of blaming the microphone.
 const SPEECH_SERVICE_UNAVAILABLE = msg(
   "This browser's speech-recognition service is unavailable. Typed commands still work.",
+);
+// The local ears' own honest statuses: what the engine is doing while it
+// loads, what happened when it could not load, and what happened when it
+// stopped listening.
+const LOADING_LOCAL_MODEL = msg(
+  'Loading the local speech model. The first time downloads it; after that it is cached on this device.',
+);
+const LOCAL_EARS_UNAVAILABLE = msg(
+  'The local speech model could not load. Trying the browser speech recognition instead.',
+);
+const LOCAL_SPEECH_FAILED = msg(
+  'The local speech model stopped listening. Typed commands still work.',
 );
 
 /**
@@ -158,6 +173,18 @@ export async function checkMicrophone({ getUserMedia } = {}) {
 }
 
 /**
+ * The local ears are a browser feature: they capture through the browser's
+ * microphone surface, so an environment without it has none, and the session
+ * goes straight to the Web Speech path below.
+ * @returns {Object|null} The engine, or null where this is no browser.
+ */
+function createBrowserWhisper() {
+  const mediaDevices = globalThis.navigator?.mediaDevices;
+  if (typeof mediaDevices?.getUserMedia !== 'function') return null;
+  return createLocalWhisper();
+}
+
+/**
  * One browser recognition session. `onFinal` receives each finished
  * transcript; `onEnd` fires whenever recognition stops (browser policy, a
  * dropped service), so the owner can keep listening while the session lives.
@@ -212,6 +239,9 @@ function defaultUtterance(text) {
  * @param {Function} [options.createStatus] - Presence prober factory.
  * @param {Function} [options.checkMic] - Microphone preflight
  *   (checkMicrophone by default): resolves what the microphone check found.
+ * @param {Function} [options.createWhisper] - Local-ears factory
+ *   (createBrowserWhisper by default): the engine, or null where this is no
+ *   browser; the Web Speech recognition path stands behind it.
  * @returns {Object} The voice adapter.
  */
 export function createLocalSession({
@@ -227,6 +257,7 @@ export function createLocalSession({
   synthesis = globalThis.speechSynthesis,
   createStatus = createAiStatus,
   checkMic = checkMicrophone,
+  createWhisper = createBrowserWhisper,
   ...options
 } = {}) {
   const config = readLocalVoiceConfig(storage, { baseUrl, model });
@@ -242,6 +273,7 @@ export function createLocalSession({
   let textOnly = false;
   let stopped = false;
   let recognition = null;
+  let whisperEars = null;
   let lastAnswer = '';
   const cancelSpeech = () => {
     try {
@@ -270,6 +302,16 @@ export function createLocalSession({
       running.stop();
     } catch {
       /* Already stopped. */
+    }
+  };
+  const stopWhisper = () => {
+    const running = whisperEars;
+    whisperEars = null;
+    if (!running) return;
+    try {
+      running.stop();
+    } catch {
+      /* The ears are best effort; typed commands keep working. */
     }
   };
   // A provider status the session words itself: the English catalog text
@@ -357,6 +399,81 @@ export function createLocalSession({
         return;
       }
       let errorsSinceFinal = 0;
+      // The local ears first: local voice is local ears and a local brain.
+      // The engine is a browser feature; where this environment has none the
+      // session goes straight to the Web Speech path below.
+      const whisper = createWhisper();
+      if (whisper) {
+        emit({
+          type: 'state',
+          state: 'connecting',
+          detail: t(LOADING_LOCAL_MODEL),
+          sourceDetail: LOADING_LOCAL_MODEL,
+          localVoice: true,
+        });
+        let prepared = null;
+        try {
+          prepared = await whisper.ensureReady();
+        } catch {
+          /* The load failed; the session words it and degrades below. */
+        }
+        if (signal?.aborted || stopped) {
+          try {
+            whisper.stop();
+          } catch {
+            /* Releasing is best effort. */
+          }
+          return;
+        }
+        if (prepared) {
+          whisperEars = whisper;
+          whisper.listen({
+            onFinal: (text) => {
+              errorsSinceFinal = 0;
+              // New user input owns the speaker, as the cloud providers' do.
+              cancelSpeech();
+              chat.sendText(text);
+            },
+            onError: (code) => {
+              if (code === 'audio-capture') {
+                stopWhisper();
+                sayStatus(NO_MICROPHONE);
+                return;
+              }
+              if (code === 'not-allowed') {
+                // The preflight granted the microphone a moment ago; a
+                // capture-time refusal is the microphone's own (revoked
+                // since), not any service's.
+                stopWhisper();
+                emit({
+                  type: 'state',
+                  state: 'error',
+                  detail: t(MIC_DENIED),
+                  sourceDetail: MIC_DENIED,
+                });
+                return;
+              }
+              // A dropped ear keeps the session alive on typed commands and
+              // is reported once, honestly.
+              if (++errorsSinceFinal >= 3) {
+                stopWhisper();
+                sayStatus(LOCAL_SPEECH_FAILED);
+              }
+            },
+          });
+          chat.start();
+          return;
+        }
+        // The local ears could not load (the first-time download failed, or
+        // no runtime is available): say so, then try the Web Speech path.
+        emit({
+          type: 'state',
+          state: 'connecting',
+          detail: t(LOCAL_EARS_UNAVAILABLE),
+          sourceDetail: LOCAL_EARS_UNAVAILABLE,
+          localVoice: true,
+        });
+      }
       recognition = createRecognition({
         lang: getLocale(),
         onFinal: (text) => {
@@ -424,6 +541,7 @@ export function createLocalSession({
     stop(settings = {}) {
       stopped = true;
       stopRecognition();
+      stopWhisper();
       cancelSpeech();
       chat.stop(settings);
     },

@@ -2,7 +2,7 @@
   "name": "gods-eye-view",
   "private": true,
   "version": "0.4.0",
-  "description": "A real-time intelligence console for planet Earth \u2014 photorealistic 3D globe, live aircraft/ships/satellites/earthquakes/CCTV, and hands-free voice control. Runs in a browser.",
+  "description": "A real-time intelligence console for planet Earth — photorealistic 3D globe, live aircraft/ships/satellites/earthquakes/CCTV, and hands-free voice control. Runs in a browser.",
   "type": "module",
   "license": "MIT",
   "author": "Bilawal Sidhu",
@@ -63,6 +63,7 @@
     "mcp": "node server/mcp/stdio.js"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@jtarrio/signals": "^0.10.0",
     "@jtarrio/webrtlsdr": "^3.0.6",
     "@mapbox/vector-tile": "^3.0.0",
@@ -78,6 +79,7 @@
     "libphonenumber-js": "^1.13.19",
     "mapillary-js": "^4.1.2",
     "mgrs": "^2.1.0",
+    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
     "pbf": "^5.1.2",
     "pinia": "^2.3.1",
     "proj4": "^2.23.0",
