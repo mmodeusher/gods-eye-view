@@ -5758,5 +5758,11 @@
   "Confirm": "אישור",
   "Case name": "שם התיק",
   "Delete case \"{name}\"?": "למחוק את התיק \"{name}\"?",
-  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "סביבת העבודה מריצה כרגע חיפושי טלפון; ניתוחי דוא\"ל, שם משתמש, דומיין/IP ומדיה פועלים גם לא־מקוון."
+  "Network lookups": "בדיקות רשת",
+  "Analyze file": "ניתוח קובץ",
+  "Platform templates": "תבניות פלטפורמות",
+  "Plausible": "סביר",
+  "Ruled out": "נפסל",
+  "Ranked pivots": "צירים מדורגים",
+  "Correlations": "קורלציות"
 }

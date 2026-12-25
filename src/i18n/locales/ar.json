@@ -6316,5 +6316,11 @@
   "Confirm": "تأكيد",
   "Case name": "اسم القضية",
   "Delete case \"{name}\"?": "حذف القضية «{name}»؟",
-  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "مساحة العمل تشغّل استعلامات الهواتف حاليًا؛ تحليلات البريد الإلكتروني واسم المستخدم والنطاق/IP والوسائط تعمل أيضًا دون اتصال."
+  "Network lookups": "استعلامات الشبكة",
+  "Analyze file": "تحليل ملف",
+  "Platform templates": "قوالب المنصات",
+  "Plausible": "محتمل",
+  "Ruled out": "مستبعد",
+  "Ranked pivots": "نقاط الارتكاز المرتبة",
+  "Correlations": "ارتباطات"
 }

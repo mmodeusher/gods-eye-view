@@ -5758,5 +5758,11 @@
   "Confirm": "Confirmer",
   "Case name": "Nom de l'affaire",
   "Delete case \"{name}\"?": "Supprimer l'affaire « {name} » ?",
-  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "L'atelier lance aujourd'hui des recherches de numéros de téléphone ; les analyses d'e-mail, de nom d'utilisateur, de domaine/IP et de média fonctionnent également hors ligne."
+  "Network lookups": "Requêtes réseau",
+  "Analyze file": "Analyser un fichier",
+  "Platform templates": "Modèles de plateformes",
+  "Plausible": "Probable",
+  "Ruled out": "Écarté",
+  "Ranked pivots": "Pivots classés",
+  "Correlations": "Corrélations"
 }

@@ -5386,5 +5386,11 @@
   "Confirm": "確認",
   "Case name": "ケース名",
   "Delete case \"{name}\"?": "ケース「{name}」を削除しますか？",
-  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "ワークベンチでは現在電話番号の検索を実行します。メール、ユーザー名、ドメイン/IP、メディアの解析もオフラインで動作します。"
+  "Network lookups": "ネットワーク照会",
+  "Analyze file": "ファイルを解析",
+  "Platform templates": "プラットフォームテンプレート",
+  "Plausible": "妥当",
+  "Ruled out": "除外",
+  "Ranked pivots": "ピボット（重要度順）",
+  "Correlations": "相関"
 }

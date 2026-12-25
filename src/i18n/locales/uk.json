@@ -5944,5 +5944,11 @@
   "Confirm": "Підтвердити",
   "Case name": "Назва справи",
   "Delete case \"{name}\"?": "Видалити справу «{name}»?",
-  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "Робоча область сьогодні виконує запити номерів телефонів; аналіз електронної пошти, імені користувача, домена/IP та медіа також працює офлайн."
+  "Network lookups": "Мережеві запити",
+  "Analyze file": "Аналізувати файл",
+  "Platform templates": "Шаблони платформ",
+  "Plausible": "Ймовірно",
+  "Ruled out": "Виключено",
+  "Ranked pivots": "Ранжовані опорні точки",
+  "Correlations": "Кореляції"
 }

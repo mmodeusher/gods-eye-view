@@ -1,10 +1,17 @@
 // src/ui/investigationWorkbench.test.mjs — the workbench owner publishes its
-// state, drives the OSINT service's lookup and AI task functions, degrades
-// when no local model answers, and lets a newer request supersede an older.
+// state, routes every investigation through the service facade's
+// investigate() (audit G8/G9: the phone-only branch is gone), degrades when
+// no local model answers, lets a newer request supersede an older, turns the
+// opt-in network switch through the service, and routes a bytes-input media
+// reference to the media vertical.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { InvestigationWorkbench } from './investigationWorkbench.js';
+import {
+  detectInputKind,
+  handlerForKind,
+} from '../investigation/osint/osintInputKind.js';
 
 /**
  * An OSINT service stub recording calls; `overrides[key]` may be a value or
@@ -31,32 +38,51 @@ function stubService(overrides = {}) {
         }
       );
     },
-    lookupPhoneNumber: async (value) => {
-      calls.push(['lookup', value]);
-      return (
-        answer('lookup', value) ?? { success: true, parsed: { e164: value } }
-      );
+    getNetworkStatus: () => {
+      calls.push('getNetworkStatus');
+      return answer('network') ?? { enabled: false };
     },
-    summarizeHits: async (request) => {
-      calls.push(['summarize', request.kind]);
+    configureNetwork: async (config) => {
+      calls.push(['configureNetwork', config]);
       return (
-        answer('summary') ?? { ai: false, text: 'summary text', data: {} }
-      );
-    },
-    suggestLeads: async (request) => {
-      calls.push(['leads', request.kind]);
-      return (
-        answer('leads') ?? {
-          ai: false,
-          text: '',
-          data: { leads: ['lead one'] },
+        answer('configureNetwork', config) ?? {
+          enabled: config.enabled === true,
         }
       );
     },
+    investigate: async (input, options) => {
+      calls.push(['investigate', input, options]);
+      return answer('investigation', input, options) ?? investigationFor(input);
+    },
     chat: async (request) => {
       calls.push(['chat', request.messages]);
-      return answer('chat', request) ?? { ok: true, text: 'model answer', error: null };
+      return (
+        answer('chat', request) ?? {
+          ok: true,
+          text: 'model answer',
+          error: null,
+        }
+      );
     },
+  };
+}
+
+/** The InvestigationResult shape the facade answers with, per the input's kind. */
+function investigationFor(input) {
+  const value = typeof input === 'string' ? input.trim() : '';
+  const kind = value ? detectInputKind(value) : 'media';
+  return {
+    kind,
+    handler: handlerForKind(kind),
+    input: value,
+    success: true,
+    source: 'live',
+    stub: false,
+    findings: [],
+    leads: ['lead one'],
+    note: null,
+    summary: { ai: false, text: 'summary text' },
+    timestamp: '2026-12-24T00:00:00.000Z',
   };
 }
 
@@ -116,24 +142,39 @@ test('setDraft tracks the detected kind', () => {
   assert.equal(workbench.snapshot().draft, '');
 });
 
-test('investigate runs the phone lookup, summary and leads, newest first', async () => {
+test('investigate routes every kind through the service facade with the AI attachment', async () => {
   const service = stubService();
   const workbench = new InvestigationWorkbench({ osintService: service });
   const entry = await workbench.investigate('+15125550123');
   assert.equal(entry.kind, 'phone');
   assert.equal(entry.input, '+15125550123');
-  assert.equal(entry.lookup.success, true);
-  assert.equal(entry.summary.text, 'summary text');
-  assert.deepEqual(entry.leads, ['lead one']);
+  assert.equal(entry.result.success, true);
+  assert.equal(entry.result.summary.text, 'summary text');
+  assert.deepEqual(entry.result.leads, ['lead one']);
   assert.deepEqual(workbench.snapshot().results[0], entry);
   assert.equal(workbench.snapshot().investigating, false);
 
-  // A non-phone kind classifies but runs no lookup.
+  // The facade is asked once per investigation, with the AI attachment the
+  // panel has always had.
+  const call = service.calls.find(
+    (call) => Array.isArray(call) && call[0] === 'investigate',
+  );
+  assert.equal(call[1], '+15125550123');
+  assert.deepEqual(call[2], { withAi: true });
+
+  // A non-phone kind routes through the same facade call — the phone-only
+  // branch (audit G8/G9) is gone, and the stream stays newest first.
   const other = await workbench.investigate('someone@example.com');
   assert.equal(other.kind, 'email');
-  assert.equal(other.lookup, null);
-  assert.deepEqual(other.leads, []);
-  assert.deepEqual(workbench.snapshot().results[0], other);
+  assert.ok(other.result, 'the email result rides the facade result');
+  const calls = service.calls.filter(
+    (call) => Array.isArray(call) && call[0] === 'investigate',
+  );
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    workbench.snapshot().results.map((result) => result.input),
+    ['someone@example.com', '+15125550123'],
+  );
 });
 
 test('a superseded investigation publishes nothing', async () => {
@@ -142,9 +183,9 @@ test('a superseded investigation publishes nothing', async () => {
     release = resolve;
   });
   const service = stubService({
-    lookup: async () => {
+    investigation: async () => {
       await gate;
-      return { success: true, parsed: { e164: '+15125550123' } };
+      return investigationFor('+15125550123');
     },
   });
   const workbench = new InvestigationWorkbench({ osintService: service });
@@ -201,6 +242,78 @@ test('the workbench degrades without a service', async () => {
   assert.equal(workbench.snapshot().aiStatus.status, 'unknown');
 });
 
+test('the workbench degrades when the service exposes no investigate', async () => {
+  const workbench = new InvestigationWorkbench({
+    osintService: {
+      getAiStatus: async () => ({ status: 'absent', models: [] }),
+    },
+  });
+  assert.equal(await workbench.investigate('+15125550123'), null);
+  // The network reads as off, the honest resting state, when nothing reports.
+  assert.deepEqual(workbench.snapshot().network, { enabled: false });
+});
+
+test('the network switch reads the service and turns it through configureNetwork', async () => {
+  const service = stubService();
+  const workbench = new InvestigationWorkbench({ osintService: service });
+  assert.deepEqual(workbench.snapshot().network, { enabled: false });
+
+  const on = await workbench.setNetworkEnabled(true);
+  assert.deepEqual(on, { enabled: true });
+  assert.deepEqual(workbench.snapshot().network, { enabled: true });
+  const call = service.calls.find(
+    (call) => Array.isArray(call) && call[0] === 'configureNetwork',
+  );
+  assert.deepEqual(call[1], { enabled: true });
+
+  const off = await workbench.setNetworkEnabled(false);
+  assert.deepEqual(off, { enabled: false });
+  assert.deepEqual(workbench.snapshot().network, { enabled: false });
+});
+
+test('a service that cannot record the network choice keeps the state it has', async () => {
+  const workbench = new InvestigationWorkbench({
+    osintService: { getNetworkStatus: () => ({ enabled: true }) },
+  });
+  assert.deepEqual(workbench.snapshot().network, { enabled: true });
+  // No configureNetwork: the switch never shows a change that was not applied.
+  assert.deepEqual(await workbench.setNetworkEnabled(false), {
+    enabled: true,
+  });
+  assert.deepEqual(workbench.snapshot().network, { enabled: true });
+});
+
+test('a bytes-input media reference routes to the facade and shows the file name', async () => {
+  const mediaResult = {
+    kind: 'media',
+    handler: 'media',
+    input: 'sha256:40b8cd65',
+    success: false,
+    source: 'live',
+    stub: true,
+    findings: [],
+    leads: [],
+    note: 'Media analysis needs the file bytes.',
+    timestamp: '2026-12-24T00:00:00.000Z',
+  };
+  const service = stubService({ investigation: mediaResult });
+  const workbench = new InvestigationWorkbench({ osintService: service });
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff]);
+  const entry = await workbench.investigate({ name: 'IMG_1234.JPG', bytes });
+  assert.equal(entry.kind, 'media');
+  assert.equal(entry.input, 'IMG_1234.JPG');
+  assert.equal(entry.result.stub, true);
+  const call = service.calls.find(
+    (call) => Array.isArray(call) && call[0] === 'investigate',
+  );
+  assert.deepEqual(call[1], { name: 'IMG_1234.JPG', bytes });
+  assert.deepEqual(call[2], { withAi: true });
+
+  // An unnamed blob is named by the content key the facade keyed it by.
+  const unnamed = await workbench.investigate({ bytes });
+  assert.equal(unnamed.input, 'sha256:40b8cd65');
+});
+
 test('a chat turn carries the investigation context: the draft, the kind and the latest summary', async () => {
   const service = stubService();
   const workbench = new InvestigationWorkbench({ osintService: service });
@@ -235,7 +348,10 @@ test('the chat context caps the latest summary at CONTEXT_SUMMARY_CHARS', async 
   const marker = 'TAIL';
   const long = `${'A'.repeat(2_000)}${marker}${'B'.repeat(500)}`;
   const service = stubService({
-    summary: { ai: false, text: long, data: {} },
+    investigation: {
+      ...investigationFor('+13184697461'),
+      summary: { ai: false, text: long },
+    },
   });
   const workbench = new InvestigationWorkbench({ osintService: service });
   workbench.setDraft('+13184697461');

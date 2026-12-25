@@ -1,10 +1,15 @@
 // src/ui/views/investigationWorkbenchView.test.mjs — the workbench view
 // renders its panel into the left stack from the investigation store: the
-// status chip follows the presented AI presence, result cards and chat turns
+// status chip follows the presented AI presence, the opt-in network switch
+// follows the published state, result cards render the facade's findings,
+// platform templates and correlation graph as readable rows, chat turns
 // render what the owner published, PanelChrome can find the panel's collapse
 // button by its target, and the controls' clicks run the owner's actions
-// (click → state → render). The stylesheet contract — the panel taking its
-// clicks back from the pointer-transparent stack, and its helper lines
+// (click → state → render). The per-vertical rendering is pinned against the
+// real facade over a transport that never answers — the deterministic
+// verticals run for real, and the AI layer falls back exactly as the panel
+// degrades with no local model. The stylesheet contract — the panel taking
+// its clicks back from the pointer-transparent stack, and its helper lines
 // reading at the standard — is pinned here too.
 import '../../testSupport/registerDom.mjs';
 import test from 'node:test';
@@ -15,6 +20,14 @@ import { createPinia } from 'pinia';
 
 import { useInvestigationStore } from '../stores/investigation.js';
 import { InvestigationWorkbench } from '../investigationWorkbench.js';
+import {
+  detectInputKind,
+  handlerForKind,
+} from '../../investigation/osint/osintInputKind.js';
+import { createDefaultOSINTService } from '../../investigation/osintService.js';
+import { buildEntityGraph } from '../../investigation/osint/entityGraph.js';
+import { buildExifJpeg } from '../../testSupport/exifFixture.mjs';
+import { until } from '../../testSupport/until.mjs';
 import InvestigationWorkbenchView from './InvestigationWorkbenchView.vue';
 
 function mount(t) {
@@ -30,6 +43,103 @@ function mount(t) {
   app.mount(host);
   t.after(() => app.unmount());
   return { store, stack };
+}
+
+/** Silences the service's console tracing for one test. */
+function silenceConsole(t) {
+  const original = {
+    log: console.log,
+    warn: console.warn,
+    error: console.error,
+  };
+  console.log = () => {};
+  console.warn = () => {};
+  console.error = () => {};
+  t.after(() => Object.assign(console, original));
+}
+
+/**
+ * A real facade over a transport that never answers: the deterministic
+ * verticals run for real, and the AI layer falls back exactly as the panel
+ * degrades with no local model. A fresh workspace per test: no cached
+ * lookups, no opted-in network, no stale AI configuration.
+ */
+function realService(t) {
+  silenceConsole(t);
+  localStorage.removeItem('gev_osint_cache');
+  localStorage.removeItem('gev_osint_network');
+  localStorage.removeItem('gev_osint_ai');
+  return createDefaultOSINTService({
+    fetchImpl: async () => {
+      throw new Error('no local model in tests');
+    },
+  });
+}
+
+/** An OSINT service stub recording what the owner drives through it. */
+function stubService() {
+  return {
+    getAiStatus: async () => ({ status: 'absent', models: [] }),
+    getAiConfig: () => ({
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      model: 'qwen4:latest',
+    }),
+    getNetworkStatus: () => ({ enabled: false }),
+    configureNetwork: async (config) => ({
+      enabled: config.enabled === true,
+    }),
+    investigate: async (input) => {
+      const kind = detectInputKind(String(input ?? ''));
+      return {
+        kind,
+        handler: handlerForKind(kind),
+        input: String(input ?? ''),
+        success: true,
+        source: 'live',
+        stub: false,
+        findings: [],
+        leads: ['lead one'],
+        note: null,
+        summary: { ai: false, text: 'A rule-based summary.' },
+        timestamp: '2026-12-24T00:00:00.000Z',
+      };
+    },
+    chat: async () => ({ ok: true, text: 'model answer', error: null }),
+  };
+}
+
+/** Let the owner's promise chain settle and Vue render what it published. */
+async function settle() {
+  for (let round = 0; round < 4; round++) {
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+/**
+ * Type an input into the investigate field, run it, and hand back the panel
+ * and the rendered result card.
+ */
+async function investigateThrough(stack, input) {
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const field = panel.querySelector('.workbench-investigate__field');
+  field.value = input;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  panel.querySelector('.workbench-investigate__run').click();
+  await settle();
+  return {
+    panel,
+    card: panel.querySelector('.workbench-result'),
+    facts: Object.fromEntries(
+      [...panel.querySelectorAll('.workbench-result .workbench-finding')].map(
+        (row) => [
+          row.querySelector('.workbench-finding__label').textContent,
+          row.querySelector('.workbench-finding__value').textContent,
+        ],
+      ),
+    ),
+  };
 }
 
 test('the panel teleports into the left stack with the unknown-status chip', async (t) => {
@@ -81,7 +191,34 @@ test('the status chip follows the presented AI presence', async (t) => {
   assert.equal(again.querySelector('.workbench-status__count'), null);
 });
 
-test('result cards render the summary plainly and the leads as chips', async (t) => {
+test('the network switch rests off and follows the published state', async (t) => {
+  const { store, stack } = mount(t);
+  await nextTick();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const toggle = panel.querySelector('#workbench-network-switch');
+  assert.ok(toggle, 'the status row carries the network switch');
+  assert.equal(toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(
+    panel.querySelector('.workbench-status__network label')?.textContent,
+    'Network lookups',
+  );
+
+  // The owner publishes what the service reports; the switch follows it.
+  store.publish({
+    aiStatus: { status: 'unknown', models: [] },
+    network: { enabled: true },
+  });
+  await nextTick();
+  assert.equal(
+    stack
+      .querySelector('#investigation-workbench-panel')
+      .querySelector('#workbench-network-switch')
+      .getAttribute('aria-checked'),
+    'true',
+  );
+});
+
+test('result cards render the findings, the summary plainly and the leads as chips', async (t) => {
   const { store, stack } = mount(t);
   store.publish({
     results: [
@@ -89,9 +226,20 @@ test('result cards render the summary plainly and the leads as chips', async (t)
         id: 1,
         input: '+15125550123',
         kind: 'phone',
-        lookup: { success: true },
-        summary: { ai: false, text: 'A rule-based summary.', data: {} },
-        leads: ['lead one', 'lead two'],
+        at: '2026-12-24T00:00:00.000Z',
+        result: {
+          kind: 'phone',
+          handler: 'phone',
+          input: '+15125550123',
+          success: true,
+          source: 'live',
+          stub: false,
+          findings: [{ label: 'Number', value: '+15125550123' }],
+          leads: ['lead one', 'lead two'],
+          note: null,
+          summary: { ai: false, text: 'A rule-based summary.' },
+          timestamp: '2026-12-24T00:00:00.000Z',
+        },
       },
     ],
     turns: [],
@@ -100,6 +248,15 @@ test('result cards render the summary plainly and the leads as chips', async (t)
   const panel = stack.querySelector('#investigation-workbench-panel');
   const card = panel.querySelector('.workbench-result');
   assert.ok(card);
+  // The deterministic facts render as label/value rows.
+  assert.equal(
+    card.querySelector('.workbench-finding__label').textContent,
+    'Number',
+  );
+  assert.equal(
+    card.querySelector('.workbench-finding__value').textContent,
+    '+15125550123',
+  );
   assert.equal(
     card.querySelector('.workbench-result__summary').textContent,
     'A rule-based summary.',
@@ -109,29 +266,435 @@ test('result cards render the summary plainly and the leads as chips', async (t)
   assert.equal(chips[0].textContent, 'lead one');
 });
 
-test('a non-phone result renders the accurate offline note', async (t) => {
+test('a failed lookup renders its honest error, never findings', async (t) => {
   const { store, stack } = mount(t);
   store.publish({
     results: [
       {
         id: 1,
-        input: 'someone@example.com',
-        kind: 'email',
-        lookup: null,
-        summary: null,
-        leads: [],
+        input: 'IMG_1234.JPG',
+        kind: 'media',
+        at: '2026-12-24T00:00:00.000Z',
+        result: {
+          kind: 'media',
+          handler: 'media',
+          input: 'IMG_1234.JPG',
+          success: false,
+          source: 'live',
+          stub: true,
+          findings: [],
+          leads: [],
+          note: 'Media analysis needs the file bytes.',
+          timestamp: '2026-12-24T00:00:00.000Z',
+        },
       },
     ],
     turns: [],
   });
   await nextTick();
   const panel = stack.querySelector('#investigation-workbench-panel');
-  const note = panel.querySelector('.workbench-result__note');
-  assert.ok(note, 'the non-phone result renders its note');
+  const card = panel.querySelector('.workbench-result');
   assert.equal(
-    note.textContent,
-    'The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.',
+    card.querySelector('.workbench-result__error').textContent,
+    'Media analysis needs the file bytes.',
   );
+  assert.equal(card.querySelector('.workbench-findings'), null);
+});
+
+test('investigating an email input renders the provider findings', async (t) => {
+  const { store, stack } = mount(t);
+  const workbench = new InvestigationWorkbench({
+    osintService: realService(t),
+    publish: (view) => store.publish(view),
+  });
+  store.connect(workbench);
+  await settle();
+
+  const { card, facts } = await investigateThrough(
+    stack,
+    'casey.reads@gmail.com',
+  );
+  assert.ok(card, 'the click renders a result card');
+  assert.equal(
+    card.querySelector('.workbench-result__head .ui-badge').textContent,
+    'email',
+    'the card badges the kind the facade detected',
+  );
+  assert.equal(facts['Email'], 'casey.reads@gmail.com');
+  assert.equal(facts['Provider'], 'Google (Gmail)');
+  assert.equal(facts['Account type'], 'Public mailbox provider');
+  // The scope note renders: what was NOT performed, plainly.
+  assert.match(
+    card.querySelector('.workbench-result__note')?.textContent ?? '',
+    /never automatic|not performed/i,
+  );
+});
+
+test('investigating a username input renders the platform list', async (t) => {
+  const { store, stack } = mount(t);
+  const workbench = new InvestigationWorkbench({
+    osintService: realService(t),
+    publish: (view) => store.publish(view),
+  });
+  store.connect(workbench);
+  await settle();
+
+  const { card, facts } = await investigateThrough(stack, '@casey_dev');
+  assert.ok(card);
+  assert.equal(facts['Handle'], 'casey_dev');
+  // The bundled platform templates render as one row per template: name,
+  // display-only URL, and the state the data actually knows.
+  const rows = card.querySelectorAll('.workbench-platform');
+  assert.ok(rows.length > 0);
+  assert.equal(
+    rows.length,
+    Number(facts['Bundled platform templates']),
+    'one row per bundled template',
+  );
+  const names = [...rows].map(
+    (row) => row.querySelector('.workbench-platform__name').textContent,
+  );
+  assert.ok(names.includes('GitHub'));
+  const github = rows[names.indexOf('GitHub')];
+  assert.equal(
+    github.querySelector('.workbench-platform__url').textContent,
+    'https://github.com/casey_dev',
+  );
+  const state = github.querySelector('.workbench-platform__state').textContent;
+  assert.ok(
+    ['Plausible', 'Ruled out'].includes(state),
+    `the row states what the data knows (got "${state}")`,
+  );
+  // The scope note renders: the templates are unverified by construction.
+  assert.match(
+    card.querySelector('.workbench-result__note')?.textContent ?? '',
+    /unverified/i,
+  );
+});
+
+test('investigating free text runs the correlation vertical and shows its honest surface', async (t) => {
+  const { store, stack } = mount(t);
+  const workbench = new InvestigationWorkbench({
+    osintService: realService(t),
+    publish: (view) => store.publish(view),
+  });
+  store.connect(workbench);
+  await settle();
+
+  const { card, facts } = await investigateThrough(
+    stack,
+    'call 512-555-0123 or email casey@example.com',
+  );
+  assert.ok(card);
+  assert.ok(Number(facts['Correlatable entities']) > 0);
+  // A single-source run has no cross-source edges or ranked pivots — the
+  // graph groups stay out of the way rather than render empty.
+  assert.equal(facts['Correlation edges'], '0');
+  assert.equal(facts['Ranked pivots'], '0');
+  assert.equal(card.querySelector('.workbench-correlation'), null);
+  // The hypothesis-engine note is visible with the results.
+  assert.match(
+    card.querySelector('.workbench-result__note')?.textContent ?? '',
+    /hypothesis engine/i,
+  );
+});
+
+test('the correlation graph renders pivots and grouped edges as a readable list', async (t) => {
+  const { store, stack } = mount(t);
+  // The engine's own output over two sources: the same email in the
+  // investigator's text and in a stored annotation — an exact cross-source
+  // match, the shape a case-integrated run produces.
+  const graph = buildEntityGraph([
+    {
+      type: 'text',
+      sourceId: 'input',
+      input: 'email casey@example.com',
+      success: true,
+      timestamp: '2026-12-24T00:00:00.000Z',
+    },
+    {
+      type: 'text',
+      sourceId: 'case-1:ann-1',
+      input: 'contact casey@example.com',
+      success: true,
+      timestamp: '2026-12-24T00:00:00.000Z',
+    },
+  ]);
+  assert.ok(
+    graph.pivots.length > 0 && graph.edges.length > 0,
+    'the fixture graph has pivots and edges',
+  );
+  store.publish({
+    results: [
+      {
+        id: 1,
+        input: 'email casey@example.com',
+        kind: 'text',
+        at: '2026-12-24T00:00:00.000Z',
+        result: {
+          kind: 'text',
+          handler: 'correlation',
+          input: 'email casey@example.com',
+          success: true,
+          source: 'live',
+          stub: false,
+          findings: [],
+          leads: [],
+          note: 'Correlation is a hypothesis engine, not an identification engine.',
+          timestamp: '2026-12-24T00:00:00.000Z',
+          correlation: graph,
+        },
+      },
+    ],
+    turns: [],
+  });
+  await nextTick();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const card = panel.querySelector('.workbench-result');
+
+  // Pivots: ranked, each with its kind chip, label and reasons.
+  const pivots = card.querySelectorAll('.workbench-pivot');
+  assert.equal(pivots.length, graph.pivots.length);
+  assert.equal(
+    pivots[0].querySelector('.workbench-pivot__label').textContent,
+    'casey@example.com',
+  );
+  assert.equal(pivots[0].querySelector('.ui-chip').textContent, 'email');
+  const reasons = [...pivots[0].querySelectorAll('.workbench-pivot__reasons li')].map(
+    (item) => item.textContent,
+  );
+  assert.ok(
+    reasons.some((reason) => /2 distinct sources/.test(reason)),
+    'the pivot carries its reasons',
+  );
+
+  // Edges: grouped by kind, each with its endpoints resolved from the
+  // graph, confidence, score, reason and evidence.
+  const groups = card.querySelectorAll('.workbench-edge-group');
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].querySelector('.ui-chip').textContent, 'same-email');
+  const edge = groups[0].querySelector('.workbench-edge');
+  const ends = [...edge.querySelectorAll('.workbench-edge__end')].map(
+    (end) => end.textContent,
+  );
+  assert.deepEqual(ends, ['casey@example.com', 'casey@example.com']);
+  assert.equal(
+    edge.querySelector('.workbench-edge__confidence').textContent,
+    'high',
+  );
+  assert.equal(edge.querySelector('.workbench-edge__score').textContent, '0.9');
+  assert.match(
+    edge.querySelector('.workbench-edge__reason').textContent,
+    /co-occurrence/,
+  );
+  const evidence = [...edge.querySelectorAll('.workbench-evidence')].map(
+    (line) => line.textContent,
+  );
+  assert.ok(
+    evidence.some((line) => line.includes('casey@example.com')),
+    'the edge carries its evidence',
+  );
+
+  // The hypothesis-engine note is visible with the results.
+  assert.match(
+    card.querySelector('.workbench-result__note').textContent,
+    /hypothesis engine/i,
+  );
+});
+
+test('picking a file runs the EXIF pipeline and renders its findings', async (t) => {
+  const { store, stack } = mount(t);
+  const workbench = new InvestigationWorkbench({
+    osintService: realService(t),
+    publish: (view) => store.publish(view),
+  });
+  store.connect(workbench);
+  await settle();
+
+  // The synthetic fixture: invented placeholder values, spec-shaped bytes.
+  const bytes = buildExifJpeg({
+    make: 'FixtureCam',
+    model: 'FC-1000',
+    software: 'FixtureSuite 1.0',
+    dateTimeOriginal: '2026:12:24 09:30:00',
+    bodySerialNumber: 'FIX-0001',
+    lensModel: 'FG-50',
+    gps: {
+      latitudeRef: 'N',
+      latitude: [
+        [30, 1],
+        [25, 1],
+        [0, 1],
+      ],
+      longitudeRef: 'W',
+      longitude: [
+        [97, 1],
+        [45, 1],
+        [0, 1],
+      ],
+    },
+  });
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const fileInput = panel.querySelector('.workbench-investigate__file');
+  assert.ok(fileInput, 'the panel carries the media file picker');
+  assert.equal(fileInput.type, 'file');
+  const transfer = new DataTransfer();
+  transfer.items.add(
+    new File([bytes], 'IMG_1234.JPG', { type: 'image/jpeg' }),
+  );
+  fileInput.files = transfer.files;
+  fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+  // The read runs inside the picker's own handler: wait on the card itself,
+  // never on an amount of time.
+  await until(() =>
+    Boolean(panel.querySelector('.workbench-result')),
+  );
+  await nextTick();
+
+  const card = panel.querySelector('.workbench-result');
+  assert.ok(card, 'the picked file renders a result card');
+  assert.equal(
+    card.querySelector('.workbench-result__head .ui-badge').textContent,
+    'media',
+  );
+  assert.equal(
+    card.querySelector('.workbench-result__input').textContent,
+    'IMG_1234.JPG',
+    'the card shows the file it analyzed',
+  );
+  const facts = Object.fromEntries(
+    [...card.querySelectorAll('.workbench-finding')].map((row) => [
+      row.querySelector('.workbench-finding__label').textContent,
+      row.querySelector('.workbench-finding__value').textContent,
+    ]),
+  );
+  assert.equal(facts['File'], 'IMG_1234.JPG');
+  assert.equal(facts['Format'], 'jpeg');
+  assert.equal(facts['EXIF present'], 'true');
+  assert.equal(facts['Camera make'], 'FixtureCam');
+  assert.equal(facts['Camera model'], 'FC-1000');
+  assert.equal(facts['Software'], 'FixtureSuite 1.0');
+  assert.equal(facts['Captured'], '2026:12:24 09:30:00');
+  assert.equal(facts['Camera serial'], 'FIX-0001');
+  assert.equal(facts['Lens'], 'FG-50');
+  assert.equal(facts['GPS'], '30.416667, -97.75');
+  assert.match(facts['Map hint'] ?? '', /google\.com\/maps/);
+  assert.equal(
+    facts['Serial correlation'],
+    'manual hint only — never performed',
+  );
+});
+
+test('the kind badge follows each input kind', async (t) => {
+  const { store, stack } = mount(t);
+  const workbench = new InvestigationWorkbench({
+    osintService: stubService(),
+    publish: (view) => store.publish(view),
+  });
+  store.connect(workbench);
+  await settle();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const field = panel.querySelector('.workbench-investigate__field');
+  const badge = () =>
+    panel.querySelector('.workbench-investigate .ui-badge')?.textContent;
+  for (const [input, kind] of [
+    ['+15125550123', 'phone'],
+    ['casey@example.com', 'email'],
+    ['@casey_dev', 'username'],
+    ['example.com', 'domain'],
+    ['192.168.1.1', 'ip'],
+    ['just some words', 'text'],
+  ]) {
+    field.value = input;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    assert.equal(badge(), kind, input);
+  }
+});
+
+test('the network switch turns the opt-in adapter through the owner', async (t) => {
+  const { store, stack } = mount(t);
+  const service = realService(t);
+  const workbench = new InvestigationWorkbench({
+    osintService: service,
+    publish: (view) => store.publish(view),
+  });
+  store.connect(workbench);
+  await settle();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const toggle = () => panel.querySelector('#workbench-network-switch');
+  assert.equal(toggle().getAttribute('aria-checked'), 'false');
+
+  toggle().click();
+  await settle();
+  assert.equal(toggle().getAttribute('aria-checked'), 'true');
+  assert.deepEqual(service.getNetworkStatus(), { enabled: true });
+
+  // And back off again: off is the honest resting state.
+  toggle().click();
+  await settle();
+  assert.equal(toggle().getAttribute('aria-checked'), 'false');
+  assert.deepEqual(service.getNetworkStatus(), { enabled: false });
+});
+
+test('the opt-in switch on renders the network-labelled rows with the domain vertical', async (t) => {
+  const { store, stack } = mount(t);
+  const service = realService(t);
+  const workbench = new InvestigationWorkbench({
+    osintService: service,
+    publish: (view) => store.publish(view),
+  });
+  store.connect(workbench);
+  await settle();
+
+  // Turn the opt-in switch on through the panel.
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  panel.querySelector('#workbench-network-switch').click();
+  await settle();
+  assert.deepEqual(service.getNetworkStatus(), { enabled: true });
+
+  const { card, facts } = await investigateThrough(stack, 'example.com');
+  assert.ok(card);
+  assert.equal(facts['Structure'], 'domain');
+  // The network-sourced rows ride, labelled by source; the rejecting
+  // transport degrades them honestly ("unavailable offline") and never
+  // suppresses the local structural facts.
+  assert.match(facts['Network lookups (opt-in)'] ?? '', /0\/2 succeeded/);
+  assert.equal(facts['RDAP lookup'], 'unavailable offline');
+  assert.equal(facts['DNS-over-HTTPS lookup'], 'unavailable offline');
+});
+
+test('a chat turn still carries the investigation context', async (t) => {
+  const { store, stack } = mount(t);
+  const seen = [];
+  const service = stubService();
+  const originalChat = service.chat;
+  service.chat = async (request) => {
+    seen.push(request.messages);
+    return originalChat(request);
+  };
+  const workbench = new InvestigationWorkbench({
+    osintService: service,
+    publish: (view) => store.publish(view),
+  });
+  store.connect(workbench);
+  await settle();
+
+  workbench.setDraft('+13184697461');
+  await workbench.investigate();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const chatField = panel.querySelector('.workbench-chat__field');
+  chatField.value = 'what do we know?';
+  chatField.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  panel.querySelector('.workbench-chat__send').click();
+  await settle();
+
+  assert.ok(seen.length, 'the chat ran');
+  const system = seen[0].find((message) => message.role === 'system').content;
+  assert.ok(system.includes('+13184697461'), 'the chat carries the draft');
+  assert.ok(system.includes('phone'), 'the chat carries the detected kind');
+  assert.ok(system.includes('A rule-based summary.'), 'the chat carries the summary');
 });
 
 test('chat turns render as published, user and assistant alike', async (t) => {
@@ -151,40 +714,6 @@ test('chat turns render as published, user and assistant alike', async (t) => {
   assert.ok(rows[1].matches('.workbench-chat__turn--assistant'));
   assert.equal(rows[1].textContent, 'Two leads so far.');
 });
-
-/** An OSINT service stub recording what the owner drives through it. */
-function stubService() {
-  return {
-    getAiStatus: async () => ({ status: 'absent', models: [] }),
-    getAiConfig: () => ({
-      baseUrl: 'http://127.0.0.1:11434/v1',
-      model: 'qwen4:latest',
-    }),
-    lookupPhoneNumber: async (value) => ({
-      success: true,
-      parsed: { e164: value },
-    }),
-    summarizeHits: async () => ({
-      ai: false,
-      text: 'A rule-based summary.',
-      data: {},
-    }),
-    suggestLeads: async () => ({
-      ai: false,
-      text: '',
-      data: { leads: ['lead one'] },
-    }),
-    chat: async () => ({ ok: true, text: 'model answer', error: null }),
-  };
-}
-
-/** Let the owner's promise chain settle and Vue render what it published. */
-async function settle() {
-  for (let round = 0; round < 4; round++) {
-    await nextTick();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-}
 
 test('typing, clicking Investigate and clicking Ask run the chain: click → state → render', async (t) => {
   const { store, stack } = mount(t);

@@ -5572,5 +5572,11 @@
   "Confirm": "Bekräfta",
   "Case name": "Ärendenamn",
   "Delete case \"{name}\"?": "Ta bort ärendet ”{name}”?",
-  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "Arbetsbänken kör telefonuppslag idag; e-post, användarnamn, domän/IP och media-analyser fungerar också offline."
+  "Network lookups": "Nätverksuppslag",
+  "Analyze file": "Analyser fil",
+  "Platform templates": "Plattformsmallar",
+  "Plausible": "Trolig",
+  "Ruled out": "Uteslutet",
+  "Ranked pivots": "Rankade pivots",
+  "Correlations": "Korrelationer"
 }
