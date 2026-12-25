@@ -7161,6 +7161,7 @@
       "src/investigation/osint/email.js",
       "src/investigation/osint/entityGraph.js",
       "src/investigation/osint/exifReader.js",
+      "src/investigation/osint/freeSourceAdapter.js",
       "src/investigation/osint/media.js",
       "src/investigation/osint/network.js",
       "src/investigation/osint/networkAdapter.js",

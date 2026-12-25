@@ -8,8 +8,10 @@
  * string rules:
  *
  * - ENTITY EXTRACTION: from a raw vertical lookup result (phone, email,
- *   username, domain/IP, media) or from free text / a stored case
- *   annotation, pull out the correlatable entities: phone numbers
+ *   username, domain/IP, media), from an opt-in free-source finding set
+ *   (Gravatar display name + verified accounts — `osint/freeSourceAdapter.js`),
+ *   or from free text / a stored case annotation, pull out the correlatable
+ *   entities: phone numbers
  *   (normalized through phone.js's Phase-3 matching key), email addresses
  *   (normalized, with their local/domain parts kept as evidence), handles
  *   (case preserved — case is identity on several platforms), registrable
@@ -522,6 +524,77 @@ function extractFromResult(result, source) {
           value: `${gps.latitude}, ${gps.longitude}`,
         }),
       );
+    }
+    return entities;
+  }
+
+  // Free-source findings (osint/freeSourceAdapter.js) join the graph so the
+  // opt-in HIBP/Gravatar/RDAP results correlate with the vertical findings.
+  // Only Gravatar carries correlatable identifiers: a self-declared display
+  // name is a person co-mention lead (the engine's honest "co-mention is not
+  // identity" treatment), and verified-account URLs yield their registrable
+  // domain and first path segment as a handle. HIBP breach names and RDAP
+  // ownership are findings, not identifiers, so they contribute no entities —
+  // a miss or an absent field yields nothing, never a guess.
+  if (type === 'free-source') {
+    const calls = Array.isArray(result.calls) ? result.calls : [];
+    for (const call of calls) {
+      if (call?.source !== 'gravatar' || call.ok !== true) continue;
+      const profile = call.data?.profile;
+      if (!profile) continue;
+      const displayName = asText(profile.displayName);
+      if (displayName) {
+        entities.push(
+          entity({
+            kind: 'person',
+            label: displayName,
+            key: displayName.toLowerCase(),
+            source,
+            field: 'gravatar.displayName',
+            value: displayName,
+          }),
+        );
+      }
+      const verified = Array.isArray(profile.verifiedAccounts)
+        ? profile.verifiedAccounts
+        : [];
+      for (const account of verified) {
+        const url = asText(account?.url);
+        if (!url) continue;
+        let parsed;
+        try {
+          parsed = new URL(url);
+        } catch {
+          continue;
+        }
+        const host = parsed.hostname.toLowerCase();
+        if (host) {
+          const registrable = registrableOf(host);
+          entities.push(
+            entity({
+              kind: 'domain',
+              label: registrable,
+              key: registrable,
+              source,
+              field: 'gravatar.verifiedAccounts.domain',
+              value: host,
+            }),
+          );
+        }
+        const segment = parsed.pathname.split('/').filter(Boolean)[0];
+        if (segment) {
+          entities.push(
+            entity({
+              kind: 'handle',
+              label: segment,
+              key: segment,
+              source,
+              field: 'gravatar.verifiedAccounts.handle',
+              value: segment,
+            }),
+          );
+        }
+      }
     }
     return entities;
   }

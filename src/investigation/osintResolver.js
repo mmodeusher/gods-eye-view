@@ -14,6 +14,7 @@ import { resolveUsernameOSINT } from './osint/username.js';
 import { resolveDomainOrIpOSINT } from './osint/network.js';
 import { resolveMediaOSINT } from './osint/media.js';
 import { resolveCorrelationOSINT } from './osint/correlate.js';
+import { attachFreeSources } from './osint/freeSourceAdapter.js';
 import {
   createDefaultCache,
   createPhoneCacheKey,
@@ -174,7 +175,7 @@ export class OSINTResolver {
    * @returns {Promise<OSINTLookupResult>}
    * @private
    */
-  _resolvePhone(params) {
+  async _resolvePhone(params) {
     const phoneNumber = params.value;
     const context = params.context || {};
 
@@ -195,7 +196,7 @@ export class OSINTResolver {
       caseId: context.caseId,
     });
 
-    return {
+    const result = {
       success: true,
       type: 'phone',
       parsed,
@@ -205,6 +206,13 @@ export class OSINTResolver {
       premiumRate: osintData.premiumRate || false,
       timestamp: osintData.timestamp,
     };
+
+    // Opt-in free-source enrichment (HIBP breach names for the number) rides
+    // the cached result: it runs only when the service reports the switch is
+    // on, so the deterministic phone facts are untouched and offline
+    // degradation never suppresses them.
+    await attachFreeSources(result, context.freeSources);
+    return result;
   }
 
   /**
@@ -213,10 +221,7 @@ export class OSINTResolver {
    * @returns {Promise<OSINTLookupResult>}
    * @private
    */
-  _resolvePhoneCorrelation(params) {
-    const phoneNumber = params.value;
-    const context = params.context || {};
-
+  async _resolvePhoneCorrelation(params) {
     // This would be a more complex resolution that includes case correlation
     return this._resolvePhone(params);
   }
@@ -291,13 +296,18 @@ export class OSINTResolver {
 
   /**
    * Resolve an email address through the email vertical (offline-first
-   * analysis, Phase 4).
+   * analysis, Phase 4). Opt-in free-source enrichment (HIBP breach names +
+   * Gravatar profile existence) rides the cached result via
+   * `context.freeSources`; the offline-first facts are untouched.
    * @param {Object} params - Lookup parameters
    * @returns {Promise<OSINTLookupResult>}
    * @private
    */
-  _resolveEmail(params) {
+  async _resolveEmail(params) {
     const data = resolveEmailOSINT(params.value);
+    if (data.success === true) {
+      await attachFreeSources(data, params.context?.freeSources);
+    }
     return { ...data, type: params.type };
   }
 
@@ -317,7 +327,10 @@ export class OSINTResolver {
    * Resolve a domain, IP address or URL through the domain/IP vertical.
    * Structural validation and bundled public-suffix decomposition are real
    * and local; RDAP/DNS-over-HTTPS enrichment rides along only when the
-   * service reports the opt-in network switch is on (`context.network`).
+   * service reports the opt-in network switch is on (`context.network`). The
+   * opt-in free-source switch (`context.freeSources`) surfaces RDAP
+   * ownership findings by reusing the existing adapter — when the network
+   * vertical already made the RDAP call it is reused, never duplicated.
    * @param {Object} params - Lookup parameters
    * @returns {Promise<OSINTLookupResult>}
    * @private
@@ -326,6 +339,9 @@ export class OSINTResolver {
     const data = await resolveDomainOrIpOSINT(params.value, {
       ...(params.context?.network ? { network: params.context.network } : {}),
     });
+    if (data.success === true) {
+      await attachFreeSources(data, params.context?.freeSources);
+    }
     return { ...data, type: params.type };
   }
 

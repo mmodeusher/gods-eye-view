@@ -29,6 +29,13 @@ import { createAiStatus } from './osint/ai/aiStatus.js';
 import { createOsintAi } from './osint/ai/osintAi.js';
 import { detectInputKind, handlerForKind } from './osint/osintInputKind.js';
 import { buildEntityGraph as buildEntityGraphEngine } from './osint/entityGraph.js';
+import {
+  HIBP_SOURCE_LABEL,
+  GRAVATAR_EXISTS_LABEL,
+  GRAVATAR_LOOKUP_LABEL,
+  GRAVATAR_MISS_LABEL,
+  RDAP_SOURCE_LABEL,
+} from './osint/freeSourceAdapter.js';
 
 /**
  * Flatten a successful lookup result into the findings the workbench
@@ -186,6 +193,25 @@ function describeFindings(kind, lookup) {
       );
     }
   }
+
+  // Opt-in free-source findings (HIBP / Gravatar / RDAP ownership) are
+  // labelled by source and kept visibly apart from the deterministic facts
+  // above. They render only when the adapters actually ran; the honest
+  // limits row states plainly what free sources cannot deliver.
+  const freeSources = lookup.freeSources;
+  if (freeSources?.enabled === true && Array.isArray(freeSources.calls)) {
+    for (const call of freeSources.calls) {
+      const finding = describeFreeSourceCall(call);
+      if (finding) push(finding.label, finding.value);
+    }
+    push(
+      'Free-source limits',
+      'Phone-number-to-owner-name and social-account-existence are NOT ' +
+        'reliably achievable from free sources (they need paid CNAM or ' +
+        'scraping — out of free-source scope). Every finding above is ' +
+        'labelled by source and is lead material, never proof.',
+    );
+  }
   return findings;
 }
 
@@ -216,6 +242,86 @@ function summarizeNetworkCall(call) {
 }
 
 /**
+ * One labelled finding row for a free-source call, or null when the call is
+ * unrecognizable. Never embellished: a failed call reports its own note
+ * ("unavailable offline", a rejected key, an HTTP status); a definitive miss
+ * (HIBP/Gravatar 404) reports the miss with its honesty caveat; a hit reports
+ * exactly what the source returned, source-labelled. Nothing is invented.
+ * @param {Object} call - Normalised free-source call result
+ * @returns {{ label: string, value: unknown } | null}
+ */
+function describeFreeSourceCall(call) {
+  if (!call || typeof call !== 'object') return null;
+  if (call.source === 'hibp') {
+    if (call.ok !== true) {
+      return {
+        label: HIBP_SOURCE_LABEL,
+        value: call.note || call.error || 'lookup failed',
+      };
+    }
+    if (call.data?.found === false) {
+      return {
+        label: HIBP_SOURCE_LABEL,
+        value:
+          'No publicly disclosable breaches found — a miss does not prove ' +
+          'the account never appeared in a breach.',
+      };
+    }
+    const names = (call.data?.breaches ?? [])
+      .map((breach) => breach?.name)
+      .filter(Boolean);
+    return {
+      label: HIBP_SOURCE_LABEL,
+      value: names.length
+        ? `${names.length} breach(es): ${names.join(', ')}`
+        : 'No breach names returned.',
+    };
+  }
+  if (call.source === 'gravatar') {
+    if (call.ok !== true) {
+      return {
+        label: GRAVATAR_LOOKUP_LABEL,
+        value: call.note || call.error || 'lookup failed',
+      };
+    }
+    if (call.data?.exists === false) {
+      return {
+        label: GRAVATAR_MISS_LABEL,
+        value: 'No Gravatar profile — absence is not proof no account exists.',
+      };
+    }
+    const displayName = call.data?.profile?.displayName;
+    return {
+      label: GRAVATAR_EXISTS_LABEL,
+      value: displayName
+        ? `A Gravatar profile exists — self-declared name "${displayName}", ` +
+          'a signal, never proof of identity.'
+        : 'A Gravatar profile exists — a signal, never proof of identity.',
+    };
+  }
+  if (call.source === 'rdap') {
+    if (call.ok !== true) {
+      return {
+        label: RDAP_SOURCE_LABEL,
+        value: call.note || call.error || 'lookup failed',
+      };
+    }
+    const bits = [];
+    if (call.data?.registrant) bits.push(`registrant ${call.data.registrant}`);
+    if (call.data?.registrar) bits.push(`registrar ${call.data.registrar}`);
+    if (call.data?.handle) bits.push(`handle ${call.data.handle}`);
+    if (Array.isArray(call.data?.events) && call.data.events.length) {
+      bits.push(`${call.data.events.length} event(s)`);
+    }
+    return {
+      label: RDAP_SOURCE_LABEL,
+      value: bits.length ? bits.join(', ') : 'no registration detail',
+    };
+  }
+  return null;
+}
+
+/**
  * localStorage key holding the AI configuration (`{ baseUrl, model }`),
  * separate from the result cache (`gev_osint_cache`).
  */
@@ -228,6 +334,25 @@ export const AI_CONFIG_STORAGE_KEY = 'gev_osint_ai';
  * an explicit `{ enabled: true }` persisted here turns it on.
  */
 export const NETWORK_CONFIG_STORAGE_KEY = 'gev_osint_network';
+
+/**
+ * localStorage key holding the opt-in free-source configuration
+ * (`{ enabled, hibpApiKey? }`). The free-source adapters (HaveIBeenPwned /
+ * Gravatar / RDAP ownership) are OFF by default — Phase 1 of the free-source
+ * build — and only an explicit `{ enabled: true }` persisted here turns them
+ * on. The HIBP API key is an opt-in, user-supplied setting (the breach-name
+ * endpoint has no keyless path); it is stored here and never returned by
+ * {@link OSINTService.getFreeSourcesStatus}.
+ */
+export const FREE_SOURCES_CONFIG_STORAGE_KEY = 'gev_osint_free_sources';
+
+/**
+ * The resolver handlers the free-source adapters may enrich: email (HIBP +
+ * Gravatar), phone (HIBP), domain/IP (RDAP ownership, reused adapter).
+ */
+const FREE_SOURCE_HANDLERS = Object.freeze(
+  new Set(['email', 'phone', 'domain', 'ip']),
+);
 
 /**
  * Read the persisted AI configuration, or null when absent/unreadable.
@@ -264,6 +389,30 @@ function readNetworkConfig() {
     const parsed = JSON.parse(saved);
     if (!parsed || typeof parsed !== 'object') return null;
     return { enabled: parsed.enabled === true };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the persisted opt-in free-source configuration, or null when absent/
+ * unreadable. Absent means OFF: the default is honest by construction — no
+ * free-source call is ever made until the user opts in. The HIBP API key is
+ * kept as-is (trimmed) when present; it is a secret and is never surfaced by
+ * the status accessor.
+ * @returns {{ enabled: boolean, hibpApiKey?: string } | null}
+ */
+function readFreeSourcesConfig() {
+  try {
+    const saved = localStorage.getItem(FREE_SOURCES_CONFIG_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const config = { enabled: parsed.enabled === true };
+    if (typeof parsed.hibpApiKey === 'string' && parsed.hibpApiKey.trim()) {
+      config.hibpApiKey = parsed.hibpApiKey.trim();
+    }
+    return config;
   } catch {
     return null;
   }
@@ -403,6 +552,13 @@ export class OSINTService {
     // opted in, the network adapter — tests stub one transport.
     this._networkConfig = readNetworkConfig() || { enabled: false };
 
+    // Opt-in free-source adapters (Phase 1 of the free-source build): OFF by
+    // construction. The persisted choice decides whether the email/phone/
+    // domain/IP verticals may make HaveIBeenPwned / Gravatar / RDAP-ownership
+    // calls; absent storage means disabled. The HIBP API key is an opt-in,
+    // user-supplied setting kept here and never surfaced by the status.
+    this._freeSourcesConfig = readFreeSourcesConfig() || { enabled: false };
+
     // Lookup statistics
     this._stats = {
       totalLookups: 0,
@@ -531,6 +687,67 @@ export class OSINTService {
    */
   getNetworkStatus() {
     return { ...this._networkConfig };
+  }
+
+  /**
+   * Turn the opt-in free-source adapters on or off, persisting the choice in
+   * `gev_osint_free_sources`. Mirrors {@link configureNetwork}'s shape: the
+   * next email/phone/domain/IP lookup builds its free-source calls from this
+   * state, and every free-source result is labelled by source. OFF is the
+   * default and the honest resting state — nothing phones home unless this
+   * says so.
+   *
+   * The HIBP API key is an opt-in, user-supplied setting (the breach-name
+   * endpoint has no keyless path — see `osint/freeSourceAdapter.js`). It is
+   * preserved across an `enabled` toggle unless `hibpApiKey` is supplied; an
+   * explicit empty/whitespace string clears it. The key is never returned by
+   * {@link getFreeSourcesStatus}.
+   *
+   * @param {Object} [config]
+   * @param {boolean} [config.enabled=false] - Allow free-source lookups
+   * @param {string} [config.hibpApiKey] - Opt-in HIBP API key ('' clears it)
+   * @returns {{ enabled: boolean, hibpKeyConfigured: boolean }} The configuration in use
+   */
+  configureFreeSources(config = {}) {
+    const enabled = config.enabled === true;
+    let hibpApiKey;
+    if (typeof config.hibpApiKey === 'string') {
+      const key = config.hibpApiKey.trim();
+      if (key) hibpApiKey = key;
+      // An explicitly empty/whitespace key clears it.
+    } else {
+      hibpApiKey = this._freeSourcesConfig.hibpApiKey;
+    }
+    this._freeSourcesConfig = {
+      enabled,
+      ...(hibpApiKey ? { hibpApiKey } : {}),
+    };
+    try {
+      localStorage.setItem(
+        FREE_SOURCES_CONFIG_STORAGE_KEY,
+        JSON.stringify(this._freeSourcesConfig),
+      );
+    } catch (error) {
+      console.warn(
+        '[OSINTService] Failed to persist free-source configuration:',
+        error,
+      );
+    }
+    return this.getFreeSourcesStatus();
+  }
+
+  /**
+   * The opt-in free-source configuration in use (a copy; mutating it changes
+   * nothing). `enabled: false` means the email/phone/domain/IP verticals are
+   * purely local. `hibpKeyConfigured` reports whether an HIBP API key is set
+   * WITHOUT revealing it — the key is a secret and is never surfaced here.
+   * @returns {{ enabled: boolean, hibpKeyConfigured: boolean }}
+   */
+  getFreeSourcesStatus() {
+    return {
+      enabled: this._freeSourcesConfig.enabled === true,
+      hibpKeyConfigured: Boolean(this._freeSourcesConfig.hibpApiKey),
+    };
   }
 
   /**
@@ -738,6 +955,23 @@ export class OSINTService {
       };
     }
 
+    // The opt-in free-source switch gates the HIBP/Gravatar/RDAP-ownership
+    // enrichment the email/phone/domain/IP verticals may make. Absent storage
+    // means disabled, so context.freeSources is only ever set when the user
+    // opted in; the same injected transport serves it.
+    if (
+      this._freeSourcesConfig.enabled === true &&
+      FREE_SOURCE_HANDLERS.has(handler)
+    ) {
+      context.freeSources = {
+        enabled: true,
+        ...(this._freeSourcesConfig.hibpApiKey
+          ? { hibpApiKey: this._freeSourcesConfig.hibpApiKey }
+          : {}),
+        ...(this._aiFetchImpl ? { fetchImpl: this._aiFetchImpl } : {}),
+      };
+    }
+
     // The correlation vertical reads the cases' stored annotations through
     // the injected backends (the Phase-3 discipline) — but only when a
     // case is named and the backends exist. Without them the engine's case
@@ -803,6 +1037,55 @@ export class OSINTService {
           caseMatches: Array.isArray(lookup.caseMatches)
             ? lookup.caseMatches
             : [],
+        };
+      }
+    }
+
+    // Opt-in free-source findings ride the result, labelled by source, and
+    // the existing entity engine correlates them against the vertical
+    // findings (Phase 1 of the free-source build). The correlation graph is
+    // deterministic and local, so it is always built when the adapters ran;
+    // the local-model narration rides `withAi` like every other AI attachment
+    // (heretic-policy-respecting via the AI client). Additive: a result
+    // without free sources simply omits the field.
+    if (
+      lookup.success === true &&
+      lookup.freeSources?.enabled === true &&
+      Array.isArray(lookup.freeSources.calls)
+    ) {
+      const freeSourceResult = {
+        type: 'free-source',
+        input: value,
+        sourceId: 'free-source',
+        calls: lookup.freeSources.calls,
+        timestamp: lookup.timestamp || new Date().toISOString(),
+      };
+      const graph = this.buildEntityGraph([lookup, freeSourceResult], {
+        ...(typeof options.caseId === 'string' && options.caseId.trim()
+          ? { caseId: options.caseId.trim() }
+          : {}),
+      });
+      investigation.freeSources = {
+        ...lookup.freeSources,
+        correlation: {
+          nodes: graph.nodes,
+          edges: graph.edges,
+          pivots: graph.pivots,
+          caseMatches: graph.caseMatches,
+        },
+      };
+      if (options.withAi === true) {
+        const narrative = await this.correlateEntities({
+          entities: graph.nodes,
+          connections: graph.edges,
+          ...(options.timeoutMs != null
+            ? { timeoutMs: options.timeoutMs }
+            : {}),
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
+        investigation.freeSources.narrative = {
+          ai: narrative.ai,
+          text: narrative.text,
         };
       }
     }
@@ -1276,6 +1559,7 @@ export class OSINTService {
  * @property {{ ai: boolean, text: string }} [summary] - AI summary (withAi only)
  * @property {Array<{ id: string, name: string, url: string, plausible: boolean }>} [platforms] - The bundled platform templates (username kind only): display-only URL hints, never checked
  * @property {{ nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }} [correlation] - The correlation graph the engine produced (text kind only): entities, scored edges with evidence, ranked pivots and case matches
+ * @property {{ enabled: true, calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [freeSources] - Opt-in free-source findings (HIBP / Gravatar / RDAP ownership), each labelled by source, with the entity graph correlating them against the vertical findings; the local-model narrative rides `withAi` (free-source kinds only, when the opt-in switch is on)
  * @property {string} timestamp - ISO timestamp of the investigation
  */
 

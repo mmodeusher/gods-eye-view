@@ -109,6 +109,36 @@ export function createNetworkAdapter({ fetchImpl } = {}) {
   }
 
   /**
+   * Faithful, compact registrant/registrar names from an RDAP entity list.
+   * Each entity carries a `roles` array and a vCard 4.0 `vcardArray`; the
+   * "fn" (formatted name) of the entity whose roles include "registrant" is
+   * the registrant, and "registrar" likewise. Null when absent — ownership is
+   * lead material, never guessed.
+   * @param {unknown} entities
+   * @returns {{ registrant: string | null, registrar: string | null }}
+   */
+  function compactOwnership(entities) {
+    const ownership = { registrant: null, registrar: null };
+    if (!Array.isArray(entities)) return ownership;
+    for (const entity of entities) {
+      const roles = Array.isArray(entity?.roles) ? entity.roles : [];
+      const role = roles.includes('registrant')
+        ? 'registrant'
+        : roles.includes('registrar')
+          ? 'registrar'
+          : null;
+      if (!role || ownership[role]) continue;
+      const vcard = Array.isArray(entity?.vcardArray) ? entity.vcardArray : [];
+      const rows = Array.isArray(vcard[1]) ? vcard[1] : [];
+      const fn = rows.find((row) => Array.isArray(row) && row[0] === 'fn');
+      const name =
+        Array.isArray(fn) && typeof fn[3] === 'string' ? fn[3].trim() : '';
+      if (name) ownership[role] = name;
+    }
+    return ownership;
+  }
+
+  /**
    * RDAP registration lookup for a domain.
    * @param {string} name - Domain name (already validated upstream)
    * @returns {Promise<object>} `{ ok, source: 'rdap', url, data? | error?, offline?, status? }`
@@ -135,6 +165,7 @@ export function createNetworkAdapter({ fetchImpl } = {}) {
         handle: result.data?.handle ?? null,
         ldhName: result.data?.ldhName ?? null,
         events: compactEvents(result.data?.events),
+        ...compactOwnership(result.data?.entities),
       },
     };
   }
@@ -167,6 +198,7 @@ export function createNetworkAdapter({ fetchImpl } = {}) {
         name: result.data?.name ?? null,
         ip: result.data?.ip ?? null,
         events: compactEvents(result.data?.events),
+        ...compactOwnership(result.data?.entities),
       },
     };
   }
