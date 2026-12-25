@@ -5322,6 +5322,8 @@
       "src/voice/layerManifest.js",
       "src/voice/layerSummary.js",
       "src/voice/localSession.js",
+      "src/voice/localWhisper.js",
+      "src/voice/localWhisperAssets.js",
       "src/voice/narration.js",
       "src/voice/panel/actionObserver.js",
       "src/voice/panel/host.js",
@@ -5364,7 +5366,13 @@
       "src/voice/voiceCost.js",
       "src/voice/voiceMiniPreview.js"
     ],
-    "external": ["pinia", "vue", "vue-i18n"]
+    "external": [
+      "@huggingface/transformers",
+      "onnxruntime-web",
+      "pinia",
+      "vue",
+      "vue-i18n"
+    ]
   },
   "application-components": {
     "exports": [
@@ -7042,6 +7050,8 @@
       "src/voice/layerSummary.js",
       "src/voice/narration.js",
       "src/voice/localSession.js",
+      "src/voice/localWhisper.js",
+      "src/voice/localWhisperAssets.js",
       "src/voice/osmActions.js",
       "src/voice/panel/actionObserver.js",
       "src/voice/panel/host.js",
@@ -7170,6 +7180,7 @@
       "src/ui/kit/UiDialog.vue"
     ],
     "external": [
+      "@huggingface/transformers",
       "@jtarrio/signals",
       "@jtarrio/webrtlsdr",
       "@mapbox/vector-tile",
@@ -7184,6 +7195,7 @@
       "kdbush",
       "mapillary-js",
       "mgrs",
+      "onnxruntime-web",
       "pbf",
       "pinia",
       "proj4",

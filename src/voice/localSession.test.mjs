@@ -1,6 +1,7 @@
-// The local voice provider: the project's local AI layer as the voice brain
-// and the browser's own speech as the microphone and voice. No cloud key is
-// ever required, and the project policy filter (localModelClient.js) is
+// The local voice provider: the project's local AI layer as the voice brain,
+// the local Whisper engine as the preferred ears (the browser's own speech
+// as the fallback ear), and the browser's speech as the voice. No cloud key
+// is ever required, and the project policy filter (localModelClient.js) is
 // consumed — never duplicated — at every boundary.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -25,6 +26,13 @@ const MIC_DENIED_SOURCE =
   'Microphone permission was denied. Allow microphone access and try again.';
 const SPEECH_SERVICE_UNAVAILABLE_SOURCE =
   "This browser's speech-recognition service is unavailable. Typed commands still work.";
+// The local ears' own honest statuses.
+const LOADING_LOCAL_MODEL_SOURCE =
+  'Loading the local speech model. The first time downloads it; after that it is cached on this device.';
+const LOCAL_EARS_UNAVAILABLE_SOURCE =
+  'The local speech model could not load. Trying the browser speech recognition instead.';
+const LOCAL_SPEECH_FAILED_SOURCE =
+  'The local speech model stopped listening. Typed commands still work.';
 
 // ── The project policy filter (heretic models) ─────────────────────────────
 
@@ -527,5 +535,187 @@ test('an unverifiable microphone keeps the honest mic wording for a refused spee
     error.detail,
     t('Microphone permission was denied. Allow microphone access and try again.'),
   );
+  session.stop();
+});
+
+// ── The local ears: the Whisper engine preferred, Web Speech behind it ─────
+
+/** A local-ears stub: the engine contract the session drives. */
+function whisperStub({ ready = true } = {}) {
+  const engine = {
+    stopped: false,
+    hooks: null,
+    async ensureReady() {
+      if (!ready) throw Error('the download failed');
+      return { asr: async () => ({ text: '' }), device: 'webgpu' };
+    },
+    listen(hooks) {
+      engine.hooks = hooks;
+    },
+    stop() {
+      engine.stopped = true;
+    },
+  };
+  return engine;
+}
+
+test('the local ears are preferred: their transcript commands the local brain', async () => {
+  const events = [];
+  const requests = [];
+  const engine = whisperStub();
+  const session = createLocalSession({
+    emit: (event) => events.push(event),
+    runAction: async () => ({ ok: true }),
+    createStatus: present,
+    checkMic: async () => 'granted',
+    createWhisper: () => engine,
+    createRecognition: () => {
+      throw Error(
+        'the Web Speech path must not be asked while the local ears listen',
+      );
+    },
+    fetchImpl: async (url, init) => {
+      requests.push({ url, init });
+      return Response.json({
+        choices: [
+          {
+            message: { role: 'assistant', content: 'Done.' },
+            finish_reason: 'stop',
+          },
+        ],
+      });
+    },
+  });
+  await session.start({});
+  // The loading status is shown honestly while the engine prepares.
+  assert.ok(
+    events.some(
+      (event) =>
+        event.state === 'connecting' &&
+        event.sourceDetail === LOADING_LOCAL_MODEL_SOURCE,
+    ),
+    'the loading status is shown',
+  );
+  // The session listens on the local ears, never on the Web Speech path.
+  assert.ok(
+    events.some((event) => event.state === 'listening'),
+    'the session listens',
+  );
+  assert.ok(engine.hooks, 'the ears are listening');
+  // The finished transcript becomes the command, as recognition's did.
+  engine.hooks.onFinal('Fly to London');
+  await settle();
+  assert.equal(requests.length, 1, 'the local brain is commanded');
+  assert.ok(requests[0].url.endsWith('/chat/completions'));
+  const body = JSON.parse(requests[0].init.body);
+  assert.equal(body.model, DEFAULT_MODEL);
+  session.stop();
+  assert.equal(engine.stopped, true, 'stopping releases the local ears');
+});
+
+test('the local ears that could not load are worded, and Web Speech stands behind them', async () => {
+  const events = [];
+  const engine = whisperStub({ ready: false });
+  let hooks = null;
+  const session = createLocalSession({
+    emit: (event) => events.push(event),
+    runAction: async () => ({ ok: true }),
+    createStatus: present,
+    checkMic: async () => 'granted',
+    createWhisper: () => engine,
+    createRecognition: (settings) => {
+      hooks = settings;
+      return { start() {}, stop() {} };
+    },
+  });
+  await session.start({});
+  // The degradation is worded honestly: the local model could not load, and
+  // the browser's recognition is tried instead.
+  const degraded = events.find(
+    (event) => event.sourceDetail === LOCAL_EARS_UNAVAILABLE_SOURCE,
+  );
+  assert.ok(degraded, 'the degradation is worded');
+  assert.equal(degraded.state, 'connecting');
+  // The Web Speech path stands behind it and listens.
+  assert.ok(hooks, 'the Web Speech path is asked');
+  assert.ok(
+    events.some((event) => event.state === 'listening'),
+    'the session listens',
+  );
+  session.stop();
+});
+
+test('a dropped local ear is reported once, honestly, and typed commands stand', async () => {
+  const events = [];
+  const engine = whisperStub();
+  const session = createLocalSession({
+    emit: (event) => events.push(event),
+    runAction: async () => ({ ok: true }),
+    createStatus: present,
+    checkMic: async () => 'granted',
+    createWhisper: () => engine,
+    createRecognition: () => ({ start() {}, stop() {} }),
+  });
+  await session.start({});
+  // Persistent runtime failure without a single result: reported once.
+  engine.hooks.onError('transcription-failed');
+  engine.hooks.onError('transcription-failed');
+  assert.equal(
+    events.filter((event) => event.state === 'error').length,
+    0,
+    'a dropped ear is not an error yet',
+  );
+  engine.hooks.onError('transcription-failed');
+  const error = events.find((event) => event.state === 'error');
+  assert.ok(error, 'the persistent failure is reported');
+  assert.equal(error.detail, t(LOCAL_SPEECH_FAILED_SOURCE));
+  assert.equal(error.sourceDetail, LOCAL_SPEECH_FAILED_SOURCE);
+  assert.equal(engine.stopped, true, 'the ears are released');
+  session.stop();
+});
+
+test('a microphone refused at local-ear capture time is the microphone own refusal', async () => {
+  const events = [];
+  const engine = whisperStub();
+  const session = createLocalSession({
+    emit: (event) => events.push(event),
+    runAction: async () => ({ ok: true }),
+    createStatus: present,
+    checkMic: async () => 'granted',
+    createWhisper: () => engine,
+    createRecognition: () => ({ start() {}, stop() {} }),
+  });
+  await session.start({});
+  // No speech service is involved in the local ears: a capture-time refusal
+  // is the microphone's own, and is worded as such.
+  engine.hooks.onError('not-allowed');
+  const error = events.find((event) => event.state === 'error');
+  assert.ok(error, 'the refusal is reported');
+  assert.equal(error.detail, t(MIC_DENIED_SOURCE));
+  assert.equal(error.sourceDetail, MIC_DENIED_SOURCE);
+  assert.equal(engine.stopped, true, 'the ears are released');
+  session.stop();
+});
+
+test('a dropped microphone during local listening is worded as the microphone', async () => {
+  const events = [];
+  const engine = whisperStub();
+  const session = createLocalSession({
+    emit: (event) => events.push(event),
+    runAction: async () => ({ ok: true }),
+    createStatus: present,
+    checkMic: async () => 'granted',
+    createWhisper: () => engine,
+    createRecognition: () => ({ start() {}, stop() {} }),
+  });
+  await session.start({});
+  engine.hooks.onError('audio-capture');
+  const error = events.find((event) => event.state === 'error');
+  assert.ok(error, 'the dropped microphone is reported');
+  assert.equal(
+    error.detail,
+    t('No microphone was found. Connect one, or type a command.'),
+  );
+  assert.equal(engine.stopped, true, 'the ears are released');
   session.stop();
 });

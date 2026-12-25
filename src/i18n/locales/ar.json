@@ -6326,5 +6326,8 @@
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "لم يستجب أي نموذج محلي عند {endpoint}. شغّل وقت التشغيل المحلي، ثم حاول مجددًا.",
   "No microphone was found. Connect one, or type a command.": "لم يتم العثور على ميكروفون. صِل واحدًا، أو اكتب أمرًا.",
   "This browser has no built-in speech recognition. Typed commands still work.": "لا يحتوي هذا المتصفح على تعرف صوتي مدمج. تبقى الأوامر المكتوبة تعمل.",
-  "This browser's speech-recognition service is unavailable. Typed commands still work.": "خدمة التعرف الصوتي في هذا المتصفح غير متاحة. تبقى الأوامر المكتوبة تعمل."
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "خدمة التعرف الصوتي في هذا المتصفح غير متاحة. تبقى الأوامر المكتوبة تعمل.",
+  "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "جارٍ تحميل نموذج الصوت المحلي. يُنزَّل مرة واحدة؛ وبعدها يُحفظ على هذا الجهاز.",
+  "The local speech model could not load. Trying the browser speech recognition instead.": "تعذّر تحميل نموذج الصوت المحلي. تجريب تعرف الصوت في المتصفح بدلاً من ذلك.",
+  "The local speech model stopped listening. Typed commands still work.": "توقف نموذج الصوت المحلي عن الاستماع. تبقى الأوامر المكتوبة تعمل."
 }

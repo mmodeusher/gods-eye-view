@@ -5396,5 +5396,8 @@
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "本地模型未在 {endpoint} 应答。请启动本地运行时，然后重试。",
   "No microphone was found. Connect one, or type a command.": "未找到麦克风。请连接一个，或键入命令。",
   "This browser has no built-in speech recognition. Typed commands still work.": "此浏览器没有内置语音识别。键入的命令仍可使用。",
-  "This browser's speech-recognition service is unavailable. Typed commands still work.": "此浏览器的语音识别服务不可用。键入的命令仍可使用。"
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "此浏览器的语音识别服务不可用。键入的命令仍可使用。",
+  "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "正在加载本地语音模型。首次使用时会下载，之后缓存在此设备上。",
+  "The local speech model could not load. Trying the browser speech recognition instead.": "本地语音模型无法加载。改为尝试浏览器的语音识别。",
+  "The local speech model stopped listening. Typed commands still work.": "本地语音模型已停止聆听。键入的命令仍可使用。"
 }

@@ -5396,5 +5396,8 @@
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "{endpoint} のローカルモデルが応答しませんでした。ローカルランタイムを起動してから、もう一度お試しください。",
   "No microphone was found. Connect one, or type a command.": "マイクが見つかりませんでした。接続するか、コマンドを入力してください。",
   "This browser has no built-in speech recognition. Typed commands still work.": "このブラウザには内蔵の音声認識がありません。入力したコマンドは引き続き使えます。",
-  "This browser's speech-recognition service is unavailable. Typed commands still work.": "このブラウザの音声認識サービスは利用できません。入力したコマンドは引き続き使えます。"
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "このブラウザの音声認識サービスは利用できません。入力したコマンドは引き続き使えます。",
+  "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "ローカルの音声モデルを読み込んでいます。初回はダウンロードされ、以降はこのデバイスに保存されます。",
+  "The local speech model could not load. Trying the browser speech recognition instead.": "ローカルの音声モデルを読み込めませんでした。代わりにブラウザの音声認識を試みます。",
+  "The local speech model stopped listening. Typed commands still work.": "ローカルの音声モデルは聞き取りを停止しました。入力したコマンドは引き続き使えます。"
 }

@@ -5582,5 +5582,8 @@
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "Das lokale Modell hat unter {endpoint} nicht geantwortet. Lokale Laufzeit starten und erneut versuchen.",
   "No microphone was found. Connect one, or type a command.": "Kein Mikrofon gefunden. Eines anschließen oder Befehl eingeben.",
   "This browser has no built-in speech recognition. Typed commands still work.": "Dieser Browser hat keine eingebaute Spracherkennung. Tippbefehle funktionieren weiterhin.",
-  "This browser's speech-recognition service is unavailable. Typed commands still work.": "Der Spracherkennungsdienst dieses Browsers ist nicht verfügbar. Tippbefehle funktionieren weiterhin."
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "Der Spracherkennungsdienst dieses Browsers ist nicht verfügbar. Tippbefehle funktionieren weiterhin.",
+  "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "Lokales Spracherkennungsmodell wird geladen. Beim ersten Mal wird es heruntergeladen; danach ist es auf diesem Gerät gespeichert.",
+  "The local speech model could not load. Trying the browser speech recognition instead.": "Das lokale Spracherkennungsmodell ließ sich nicht laden. Versuche stattdessen die Spracherkennung des Browsers.",
+  "The local speech model stopped listening. Typed commands still work.": "Das lokale Spracherkennungsmodell hat das Zuhören beendet. Tippbefehle funktionieren weiterhin."
 }
