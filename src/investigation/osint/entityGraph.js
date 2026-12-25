@@ -10,7 +10,9 @@
  * - ENTITY EXTRACTION: from a raw vertical lookup result (phone, email,
  *   username, domain/IP, media), from an opt-in free-source finding set
  *   (Gravatar display name + verified accounts — `osint/freeSourceAdapter.js`),
- *   or from free text / a stored case annotation, pull out the correlatable
+ *   from an opt-in scraper finding set (`osint/scraperAdapter.js` — the
+ *   name a people-search aggregator echoed back), or from free text / a
+ *   stored case annotation, pull out the correlatable
  *   entities: phone numbers
  *   (normalized through phone.js's Phase-3 matching key), email addresses
  *   (normalized, with their local/domain parts kept as evidence), handles
@@ -595,6 +597,35 @@ function extractFromResult(result, source) {
           );
         }
       }
+    }
+    return entities;
+  }
+
+  // Scraper findings (osint/scraperAdapter.js) join the graph so the opt-in
+  // people-search results correlate with the vertical findings. Only
+  // people-search carries correlatable identifiers: the name the aggregator
+  // echoed back is a person co-mention lead (the engine's honest
+  // "co-mention is not identity" treatment), with its provenance field
+  // making the evidence trail explicit. Handle-existence findings are
+  // findings about the SAME handle the vertical already extracted — they
+  // contribute no new identifier, so they yield no entities; a miss, a
+  // block or an absent field yields nothing, never a guess.
+  if (type === 'scraper') {
+    const calls = Array.isArray(result.calls) ? result.calls : [];
+    for (const call of calls) {
+      if (call?.source !== 'people-search' || call.ok !== true) continue;
+      const echo = asText(call.data?.queryEcho);
+      if (!echo) continue;
+      entities.push(
+        entity({
+          kind: 'person',
+          label: echo,
+          key: echo.toLowerCase(),
+          source,
+          field: 'peopleSearch.queryEcho',
+          value: echo,
+        }),
+      );
     }
     return entities;
   }

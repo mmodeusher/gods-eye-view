@@ -15,6 +15,7 @@ import { resolveDomainOrIpOSINT } from './osint/network.js';
 import { resolveMediaOSINT } from './osint/media.js';
 import { resolveCorrelationOSINT } from './osint/correlate.js';
 import { attachFreeSources } from './osint/freeSourceAdapter.js';
+import { attachScraperFindings } from './osint/scraperAdapter.js';
 import {
   createDefaultCache,
   createPhoneCacheKey,
@@ -313,13 +314,19 @@ export class OSINTResolver {
 
   /**
    * Resolve a username/handle through the username vertical
-   * (offline-first platform templates, Phase 4).
+   * (offline-first platform templates, Phase 4). The scoped opt-in scraper
+   * layer (Phase 2 — handle-existence checks over the platforms with a
+   * verified existence signal) rides the cached result via
+   * `context.scrapers`; the offline-first facts are untouched.
    * @param {Object} params - Lookup parameters
    * @returns {Promise<OSINTLookupResult>}
    * @private
    */
-  _resolveUsername(params) {
+  async _resolveUsername(params) {
     const data = resolveUsernameOSINT(params.value);
+    if (data.success === true) {
+      await attachScraperFindings(data, params.context?.scrapers);
+    }
     return { ...data, type: params.type };
   }
 
@@ -366,16 +373,22 @@ export class OSINTResolver {
    * (Phase 4 — real deterministic engine). The injected case backends ride
    * `context.caseStores` so the graph can correlate against the cases'
    * stored annotations; absent backends mean honestly empty case matches.
+   * The scoped opt-in scraper layer (Phase 2 — ONE people-search lookup for
+   * the first name-like token, never bulk) rides the cached result via
+   * `context.scrapers`.
    * @param {Object} params - Lookup parameters
    * @returns {Promise<OSINTLookupResult>}
    * @private
    */
-  _resolveCorrelation(params) {
+  async _resolveCorrelation(params) {
     const data = resolveCorrelationOSINT(params.value, {
       ...(params.context?.caseStores
         ? { caseStores: params.context.caseStores }
         : {}),
     });
+    if (data.success === true) {
+      await attachScraperFindings(data, params.context?.scrapers);
+    }
     return { ...data, type: params.type };
   }
 
