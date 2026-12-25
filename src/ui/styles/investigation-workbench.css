@@ -1,5 +1,7 @@
 /* AI workbench panel (InvestigationWorkbenchView.vue): the left stack's model
-   status row, investigate strip, result stream and chat. The panel's inner
+   status row (with the opt-in network switch), investigate strip (with the
+   media file picker), result stream — findings rows, platform templates and
+   the correlation graph — and chat. The panel's inner
    carries the glass surface as the other left-stack cards do
    (.annotation-metadata-panel-inner in layers.css, .case-management-panel-inner
    in scenes.css), lays its sections out as the Context sections do
@@ -88,6 +90,24 @@
   --status-badge-color: var(--text-secondary);
 }
 
+/* The opt-in network switch: a labelled control apart from the AI presence
+   block (the inline start margin pushes it to the row's end when the row
+   has room), reading at the helper-line standard. The switch itself is the
+   kit's (switch.css); it shows the state the owner publishes. */
+.workbench-status__network {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.workbench-status__network label {
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 /* ── Investigate strip ───────────────────────────────────────────────── */
 .workbench-investigate {
   display: flex;
@@ -171,6 +191,196 @@
   min-width: 0;
 }
 
+/* ── Findings rows ─────────────────────────────────────────────────────
+   One label/value row per deterministic fact the vertical produced. The
+   label reads secondary (it names the fact); the value reads primary (it
+   is the fact). Long values wrap; nothing is clipped. */
+.workbench-findings {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.workbench-finding {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.workbench-finding__label {
+  flex: 0 0 auto;
+  max-width: 45%;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.workbench-finding__value {
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* A section heading inside a result card: the kit's small-caps label
+   rhythm, at the readable size. */
+.workbench-section__heading {
+  color: var(--text-secondary);
+  font-size: 10px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+/* ── Username platform templates ──────────────────────────────────────
+   One row per bundled template: the platform name, its display-only URL
+   convention (ellipsised — the row never stretches the card), and the
+   state the data actually knows ("plausible" is the vertical's own word;
+   a ruled-out platform simply fails a published rule). */
+.workbench-platforms {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.workbench-platform {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.workbench-platform__name {
+  flex: 0 0 auto;
+  max-width: 34%;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.workbench-platform__url {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workbench-platform__state {
+  flex: 0 0 auto;
+}
+
+/* ── Correlation graph ────────────────────────────────────────────────
+   The hypothesis engine's output as a readable list: pivots ranked with
+   their reasons, then the scored edges grouped by kind (the engine's own
+   deterministic order), each with its endpoints, confidence, score,
+   reason and evidence. No canvas, no library — rows and chips only. */
+.workbench-correlation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workbench-correlation__group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.workbench-pivot,
+.workbench-edge {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.workbench-pivot__head,
+.workbench-edge-group__head,
+.workbench-edge__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.workbench-pivot__label {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.workbench-pivot__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-inline-start: 16px;
+}
+
+.workbench-pivot__reasons li,
+.workbench-edge__reason {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.workbench-edge__reason {
+  margin: 0;
+}
+
+.workbench-edge-group__count,
+.workbench-edge__score {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.workbench-edge__ends {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 11px;
+}
+
+.workbench-edge__end {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workbench-edge__link {
+  color: var(--text-secondary);
+}
+
+.workbench-edge__evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.workbench-evidence {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
 /* The model's next-step leads are the sentences an investigator acts on, so
    the kit's dimmest 8px chip would hide them on glass: the workbench's lead
    chips wear the same readable text token as the panel's helpers and body
@@ -225,10 +435,11 @@
   min-width: 0;
 }
 
-/* Touch targets: the panel's two actions stay legibly tappable on coarse
+/* Touch targets: the panel's actions stay legibly tappable on coarse
    pointers, as the Context sections' controls do (live.css). */
 @media (pointer: coarse) {
   .workbench-investigate__run,
+  .workbench-investigate__media,
   .workbench-chat__send {
     min-width: 44px;
     min-height: 44px;

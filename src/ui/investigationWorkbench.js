@@ -2,18 +2,28 @@
  * AI investigation workbench owner.
  *
  * Framework-free: it owns the workbench's state (input draft, detected kind,
- * investigation results, conversation turns and the AI presence chip) and
- * publishes plain snapshots through its `publish` option; the application
- * shell connects it to the investigation store and the view renders the
- * snapshots (docs/UI-OWNERSHIP.md). It imports no Vue or Pinia.
+ * investigation results, conversation turns, the AI presence chip and the
+ * opt-in network switch) and publishes plain snapshots through its `publish`
+ * option; the application shell connects it to the investigation store and
+ * the view renders the snapshots (docs/UI-OWNERSHIP.md). It imports no Vue
+ * or Pinia.
+ *
+ * Every investigation runs through the service facade's `investigate()` —
+ * the universal six-vertical entry that detects the input's kind, routes it
+ * to the matching vertical, caches the result and attaches the AI summary
+ * and lead suggestions with `withAi`, the same attachment the phone-only
+ * path this replaces made by hand. A bytes-input media reference
+ * (`{ name, bytes }`) routes straight to the media vertical.
  *
  * Every AI affordance degrades, never fails: the OSINT service's task
  * functions answer with deterministic fallbacks when no local model is
  * running, and a probe that cannot reach the endpoint reads as `unknown`
  * rather than an error. The configured model name rides in the presence
  * block beside the heretic-filtered listing, read from the service's public
- * configuration copy. Wording lives in the view; the only text stored here
- * is the chat's "no local model" note, marked with msg() for t() at render.
+ * configuration copy. The network switch reads the service's opt-in
+ * configuration and turns it through `configureNetwork`. Wording lives in
+ * the view; the only text stored here is the chat's "no local model" note,
+ * marked with msg() for t() at render.
  *
  * @module investigationWorkbench
  */
@@ -65,6 +75,36 @@ function readConfiguredModel(service) {
   }
 }
 
+/**
+ * Read the opt-in network configuration from the service, honestly: a
+ * service that exposes none — or throws — reads as off, the resting state
+ * the adapter is built with (osintService.js `configureNetwork`: absent
+ * storage means disabled).
+ * @param {object|null} service
+ * @returns {{ enabled: boolean }}
+ */
+function readNetworkStatus(service) {
+  try {
+    const status = service?.getNetworkStatus?.();
+    return { enabled: status?.enabled === true };
+  } catch {
+    return { enabled: false };
+  }
+}
+
+/**
+ * The name a bytes-input result entry shows: the file's name when it has
+ * one, otherwise the content key the facade keyed the analysis by — the
+ * honest name of an unnamed byte blob.
+ * @param {{ name?: string }} input - The bytes input the investigator picked
+ * @param {object|null} result - The facade's investigation result
+ * @returns {string|null}
+ */
+function mediaEntryName(input, result) {
+  const name = typeof input?.name === 'string' ? input.name.trim() : '';
+  return name || (typeof result?.input === 'string' ? result.input : null);
+}
+
 export class InvestigationWorkbench {
   /**
    * @param {Object} options
@@ -86,6 +126,7 @@ export class InvestigationWorkbench {
       results: [],
       turns: [],
       chatting: false,
+      network: readNetworkStatus(osintService),
       aiStatus: {
         status: 'unknown',
         models: [],
@@ -111,6 +152,7 @@ export class InvestigationWorkbench {
       results: this._state.results,
       turns: this._state.turns,
       chatting: this._state.chatting,
+      network: { enabled: this._state.network.enabled === true },
       aiStatus: {
         status: this._state.aiStatus.status,
         models: [...this._state.aiStatus.models],
@@ -168,51 +210,39 @@ export class InvestigationWorkbench {
   }
 
   /**
-   * Run one investigation: classify the input, run the phone lookup when the
-   * kind supports it, and attach a summary and lead suggestions. A newer
-   * request supersedes an older one; the superseded one publishes nothing.
-   * @param {string} [input] - What to investigate; defaults to the draft.
+   * Run one investigation through the service facade: the facade detects
+   * the input's kind, routes it to the matching vertical, caches the result
+   * and — with `withAi` — attaches the AI summary and lead suggestions, the
+   * attachment the phone-only path this replaces made by hand. A bytes-input
+   * media reference (`{ name, bytes }`) routes straight to the media
+   * vertical. A newer request supersedes an older one; the superseded one
+   * publishes nothing.
+   * @param {string | { name?: string, bytes: ArrayBuffer | Uint8Array }} [input] -
+   *   What to investigate; defaults to the draft.
    * @returns {Promise<object|null>} The result entry, or null when the
    *   request was superseded or nothing could run.
    */
   async investigate(input) {
-    const value = String(input ?? '').trim() || this._state.draft.trim();
-    if (!value || !this._service) return null;
+    // A bytes-input media reference is an object ({ name, bytes }); the
+    // string classifier cannot see it, so the facade routes it to media.
+    const bytesInput = input != null && typeof input === 'object';
+    const value = bytesInput
+      ? input
+      : String(input ?? '').trim() || this._state.draft.trim();
+    if (!value || !this._service?.investigate) return null;
     const epoch = ++this._investigationEpoch;
     this._state.investigating = true;
     this._publishNow();
     try {
-      const kind = detectInputKind(value);
+      const result = await this._service.investigate(value, { withAi: true });
+      if (epoch !== this._investigationEpoch) return null;
       const entry = {
         id: this._nextId++,
-        input: value,
-        kind,
+        input: bytesInput ? mediaEntryName(input, result) : value,
+        kind: result?.kind ?? null,
         at: new Date().toISOString(),
-        lookup: null,
-        summary: null,
-        leads: [],
+        result: result ?? null,
       };
-      if (kind === 'phone') {
-        const lookup = await this._service.lookupPhoneNumber(value);
-        if (epoch !== this._investigationEpoch) return null;
-        entry.lookup = lookup ?? null;
-        const summary = await this._service.summarizeHits({
-          kind: 'phone',
-          result: lookup,
-        });
-        if (epoch !== this._investigationEpoch) return null;
-        entry.summary = summary ?? null;
-        if (lookup?.success) {
-          const leads = await this._service.suggestLeads({
-            kind: 'phone',
-            result: lookup,
-          });
-          if (epoch !== this._investigationEpoch) return null;
-          entry.leads = Array.isArray(leads?.data?.leads)
-            ? leads.data.leads
-            : [];
-        }
-      }
       this._state.results = [entry, ...this._state.results].slice(
         0,
         RESULT_LIMIT,
@@ -224,6 +254,29 @@ export class InvestigationWorkbench {
         this._publishNow();
       }
     }
+  }
+
+  /**
+   * Turn the opt-in network adapter on or off through the service
+   * (`configureNetwork`), then publish the state the service reports. A
+   * service that cannot record the choice keeps the state it already has —
+   * the switch never shows a change that was not applied.
+   * @param {boolean} enabled
+   * @returns {Promise<{ enabled: boolean }>} The published state, for tests.
+   */
+  async setNetworkEnabled(enabled) {
+    if (this._service?.configureNetwork) {
+      try {
+        const status = await this._service.configureNetwork({
+          enabled: enabled === true,
+        });
+        this._state.network = { enabled: status?.enabled === true };
+      } catch {
+        /* the service keeps its own state; the published one follows it */
+      }
+    }
+    this._publishNow();
+    return this._state.network;
   }
 
   /**
@@ -246,8 +299,8 @@ export class InvestigationWorkbench {
     }
     const latest = this._state.results[0];
     const summary =
-      typeof latest?.summary?.text === 'string'
-        ? latest.summary.text.trim()
+      typeof latest?.result?.summary?.text === 'string'
+        ? latest.result.summary.text.trim()
         : '';
     if (summary) {
       const capped =

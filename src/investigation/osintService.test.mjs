@@ -444,6 +444,62 @@ test('investigate reports username platform templates without existence claims',
   }
 });
 
+test('investigate exposes the platform templates the username vertical produced', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const result = await service.investigate('@casey_dev');
+  assert.equal(result.kind, 'username');
+  // The templates ride the result as the UI-consumption payload the flat
+  // findings rows cannot render: display-only URL hints, never checked.
+  assert.ok(Array.isArray(result.platforms), 'the templates ride the result');
+  assert.equal(
+    result.platforms.length,
+    result.findings.find(
+      (finding) => finding.label === 'Bundled platform templates',
+    ).value,
+    'one template per bundled platform',
+  );
+  const platform = result.platforms[0];
+  assert.ok(typeof platform.id === 'string' && platform.id);
+  assert.ok(typeof platform.name === 'string' && platform.name);
+  assert.ok(
+    platform.url.includes('casey_dev'),
+    'the template carries the handle',
+  );
+  assert.equal(typeof platform.plausible, 'boolean');
+  // Other kinds carry neither payload.
+  const phone = await service.investigate('512-555-0123');
+  assert.equal(phone.platforms, undefined);
+  assert.equal(phone.correlation, undefined);
+});
+
+test('investigate exposes the correlation graph the text vertical produced', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const result = await service.investigate(
+    'call 512-555-0123 or email casey@example.com',
+  );
+  assert.equal(result.kind, 'text');
+  assert.ok(result.correlation, 'the graph rides the result');
+  assert.ok(Array.isArray(result.correlation.nodes));
+  assert.ok(Array.isArray(result.correlation.edges));
+  assert.ok(Array.isArray(result.correlation.pivots));
+  assert.ok(Array.isArray(result.correlation.caseMatches));
+  // The workbench runs one input: one source, so the graph honestly holds
+  // the extracted entities and no cross-source correlations, pivots or
+  // case matches — the UI renders what is there, nothing invented.
+  assert.ok(result.correlation.nodes.length > 0);
+  assert.equal(result.correlation.edges.length, 0);
+  assert.equal(result.correlation.pivots.length, 0);
+  assert.equal(result.correlation.caseMatches.length, 0);
+  // Other kinds carry neither payload.
+  const email = await service.investigate('casey@example.com');
+  assert.equal(email.platforms, undefined);
+  assert.equal(email.correlation, undefined);
+});
+
 test('investigate reports domain/IP structural findings with the opt-in switch off', async (t) => {
   fakeStorage(t);
   silenceConsole(t);

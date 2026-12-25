@@ -785,6 +785,28 @@ export class OSINTService {
       timestamp: lookup.timestamp || new Date().toISOString(),
     };
 
+    // Two verticals carry a payload the flat findings rows cannot render:
+    // the username vertical's bundled platform templates, and the
+    // correlation vertical's scored graph. The exposure is additive and
+    // UI-consumption-only — routing, caching and the AI attachment above
+    // are identical for every kind; a result that lacks the payload simply
+    // omits the field.
+    if (lookup.success === true) {
+      if (handler === 'username' && Array.isArray(lookup.platforms)) {
+        investigation.platforms = lookup.platforms;
+      }
+      if (handler === 'correlation') {
+        investigation.correlation = {
+          nodes: Array.isArray(lookup.graph?.nodes) ? lookup.graph.nodes : [],
+          edges: Array.isArray(lookup.graph?.edges) ? lookup.graph.edges : [],
+          pivots: Array.isArray(lookup.pivots) ? lookup.pivots : [],
+          caseMatches: Array.isArray(lookup.caseMatches)
+            ? lookup.caseMatches
+            : [],
+        };
+      }
+    }
+
     if (options.withAi === true) {
       const aiOptions = {
         ...(options.timeoutMs != null ? { timeoutMs: options.timeoutMs } : {}),
@@ -1252,6 +1274,8 @@ export class OSINTService {
  * @property {string[]} leads - Next-step hints (empty unless withAi)
  * @property {string | null} note - Honest status/error message, if any
  * @property {{ ai: boolean, text: string }} [summary] - AI summary (withAi only)
+ * @property {Array<{ id: string, name: string, url: string, plausible: boolean }>} [platforms] - The bundled platform templates (username kind only): display-only URL hints, never checked
+ * @property {{ nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }} [correlation] - The correlation graph the engine produced (text kind only): entities, scored edges with evidence, ranked pivots and case matches
  * @property {string} timestamp - ISO timestamp of the investigation
  */
 

@@ -5386,5 +5386,11 @@
   "Confirm": "確認",
   "Case name": "案件名稱",
   "Delete case \"{name}\"?": "刪除案件“{name}”？",
-  "The workbench runs phone lookups today; email, username, domain/IP and media analyses also run offline.": "工作臺目前運行電話號碼查詢；電子郵件、用戶名、域名/IP和媒體分析也可離線運行。"
+  "Network lookups": "網絡查詢",
+  "Analyze file": "分析文件",
+  "Platform templates": "平臺模板",
+  "Plausible": "合理",
+  "Ruled out": "已排除",
+  "Ranked pivots": "樞紐點排序",
+  "Correlations": "關聯"
 }
