@@ -5404,5 +5404,12 @@
   "No correlated entities in this case yet.": "此案件中尚無可關聯的實體。",
   "The number {number} is saved in {count} lookups for this case.": {
     "other": "號碼 {number} 在此案件中已保存 {count} 次查詢。"
-  }
+  },
+  "Saved findings": "已保存的發現",
+  "Entities": "實體",
+  "Edges": "邊",
+  "Free-source findings": "免費來源發現",
+  "Scraper findings": "爬蟲發現",
+  "Free-source correlation": "免費來源關聯",
+  "Scraper correlation": "爬蟲關聯"
 }

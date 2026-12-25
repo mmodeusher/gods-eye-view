@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { OSINTService, createDefaultOSINTService } from './osintService.js';
+import {
+  OSINTService,
+  createDefaultOSINTService,
+  FREE_SOURCE_LIMITS_LABEL,
+  SCRAPER_SCOPE_LABEL,
+  SCRAPER_LIMITS_LABEL,
+} from './osintService.js';
+import { HIBP_SOURCE_LABEL } from './osint/freeSourceAdapter.js';
+import { SCRAPED_UNVERIFIED_LABEL } from './osint/scraperAdapter.js';
 import { CaseManager } from './caseManager.js';
 import { AnnotationPersistence } from './annotationPersistence.js';
 import { DEFAULT_MODEL } from './osint/ai/localModelClient.js';
@@ -948,4 +956,219 @@ test('investigate withAi falls back to grounded phone templates when the model i
       `invented field leaked: ${banned}`,
     );
   }
+});
+
+// ── Investigation persistence: findings + graph into the case ────────────────
+// The display/persistence polish pass: an investigation's findings and
+// correlation graph persist into the ACTIVE case (the _savePhoneOSINTToCase
+// discipline from b7d4fe5df), survive a reload, and re-display when the case
+// is selected again — one case's findings never stand under another's.
+
+test('a free-source investigation persists its findings and graph into the active case', async (t) => {
+  const data = fakeStorage(t);
+  silenceConsole(t);
+  const caseManager = new CaseManager();
+  const annotationPersistence = new AnnotationPersistence(caseManager);
+  const fetchImpl = async (url) =>
+    url.startsWith('https://haveibeenpwned.com/api/v3')
+      ? { ok: true, status: 200, json: async () => [{ Name: 'Adobe' }] }
+      : { ok: true, status: 200, json: async () => ({ display_name: 'Casey Morgan' }) };
+  const service = new OSINTService({
+    caseManager,
+    annotationPersistence,
+    fetchImpl,
+  });
+  service.configureFreeSources({ enabled: true, hibpApiKey: 'k'.repeat(32) });
+
+  const testCase = caseManager.createCase('Free-source round trip');
+  const result = await service.investigate('test@example.com');
+  assert.equal(result.success, true);
+  assert.equal(result.freeSources?.enabled, true);
+
+  // The run's findings and graph persisted under the case…
+  const stored = [...annotationPersistence.getAll().entries()];
+  assert.equal(stored.length, 1, 'one annotation was persisted');
+  const [annotationId, extension] = stored[0];
+  assert.equal(extension.caseId, testCase.id);
+  assert.equal(extension.metadata.type, 'osint_investigation');
+  assert.equal(extension.metadata.kind, 'email');
+  assert.equal(extension.metadata.input, 'test@example.com');
+  assert.ok(
+    extension.metadata.findings.some(
+      (finding) => finding.label === HIBP_SOURCE_LABEL,
+    ),
+    'the HIBP row persisted source-labelled',
+  );
+  assert.ok(
+    extension.metadata.findings.some(
+      (finding) => finding.label === FREE_SOURCE_LIMITS_LABEL,
+    ),
+    'the honest limits row persisted',
+  );
+  assert.ok(
+    Array.isArray(extension.metadata.correlation?.nodes) &&
+      extension.metadata.correlation.nodes.length > 0,
+    'the entity graph persisted',
+  );
+  assert.equal(extension.metadata.freeSource, true);
+  assert.equal(extension.isPersistent, true);
+  // …linked to the case…
+  assert.ok(
+    caseManager.getCase(testCase.id).annotationIds.includes(annotationId),
+    'the case carries the annotation id',
+  );
+  // …read back for the case…
+  const readBack = await service.getInvestigationsForCase(testCase.id);
+  assert.equal(readBack.length, 1);
+  assert.equal(readBack[0].annotationId, annotationId);
+  // …and after a reload (a fresh persistence over the same storage).
+  const reopened = new AnnotationPersistence(caseManager);
+  const reopenedService = new OSINTService({
+    caseManager,
+    annotationPersistence: reopened,
+  });
+  const afterReload = await reopenedService.getInvestigationsForCase(
+    testCase.id,
+  );
+  assert.equal(afterReload.length, 1, 'the findings survive a reload');
+  assert.equal(
+    afterReload[0].metadata.findings.length,
+    extension.metadata.findings.length,
+    'the stored findings come back intact',
+  );
+  // One case's findings never stand under another's.
+  const otherCase = caseManager.createCase('Other case');
+  assert.deepEqual(
+    await service.getInvestigationsForCase(otherCase.id),
+    [],
+    'the other case has no findings of its own',
+  );
+  // A run that asks not to save persists nothing.
+  await service.investigate('other@example.com', { saveToCase: false });
+  assert.equal(
+    annotationPersistence.getAll().size,
+    1,
+    'saveToCase: false persists nothing',
+  );
+  assert.ok(data.has('gev_osint_annotations'), 'the store was written');
+});
+
+test('a scraper investigation persists its labelled findings and graph into the active case', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const caseManager = new CaseManager();
+  const annotationPersistence = new AnnotationPersistence(caseManager);
+  const service = new OSINTService({
+    resolver: stubResolver({
+      success: true,
+      type: 'username',
+      timestamp: '2026-12-25T00:00:00.000Z',
+      normalized: 'casey_dev',
+      platformCount: 10,
+      plausibleCount: 6,
+      scrapers: {
+        enabled: true,
+        note: 'Scoped, opt-in scrapers only.',
+        handleChecks: [
+          {
+            name: 'GitHub',
+            platform: 'github',
+            ok: true,
+            data: { served: true },
+          },
+        ],
+      },
+    }),
+    caseManager,
+    annotationPersistence,
+  });
+  service.configureScrapers({ enabled: true });
+
+  const testCase = caseManager.createCase('Scraper round trip');
+  const result = await service.investigate('@casey_dev');
+  assert.equal(result.success, true);
+  assert.equal(result.scrapers?.enabled, true);
+
+  const stored = [...annotationPersistence.getAll().entries()];
+  assert.equal(stored.length, 1, 'one annotation was persisted');
+  const [, extension] = stored[0];
+  assert.equal(extension.caseId, testCase.id);
+  assert.equal(extension.metadata.type, 'osint_investigation');
+  assert.equal(extension.metadata.kind, 'username');
+  const labels = extension.metadata.findings.map((f) => f.label);
+  assert.ok(
+    labels.includes(`GitHub — ${SCRAPED_UNVERIFIED_LABEL}`),
+    'the handle-existence row persisted "scraped, unverified"',
+  );
+  assert.ok(labels.includes(SCRAPER_SCOPE_LABEL), 'the scope row persisted');
+  assert.ok(labels.includes(SCRAPER_LIMITS_LABEL), 'the limits row persisted');
+  assert.equal(extension.metadata.scraper, true);
+  assert.ok(
+    Array.isArray(extension.metadata.correlation?.nodes) &&
+      extension.metadata.correlation.nodes.length > 0,
+    'the entity graph persisted',
+  );
+  const readBack = await service.getInvestigationsForCase(testCase.id);
+  assert.equal(readBack.length, 1);
+
+  // Banned-claim honesty: the persisted rows claim nothing about identity
+  // or account existence that the run did not say.
+  const rendered = extension.metadata.findings
+    .map((finding) => `${finding.label}: ${JSON.stringify(finding.value)}`)
+    .join('\n')
+    .toLowerCase();
+  for (const banned of [
+    'is the same person',
+    'account found',
+    'account confirmed',
+    'identity confirmed',
+  ]) {
+    assert.ok(!rendered.includes(banned), `invented claim leaked: ${banned}`);
+  }
+});
+
+test('a correlation investigation persists its graph into the active case', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const caseManager = new CaseManager();
+  const annotationPersistence = new AnnotationPersistence(caseManager);
+  const service = new OSINTService({
+    caseManager,
+    annotationPersistence,
+  });
+  const testCase = caseManager.createCase('Correlation round trip');
+  const result = await service.investigate(
+    'call 512-555-0123 or email casey@example.com',
+  );
+  assert.equal(result.success, true);
+  assert.ok(result.correlation, 'the vertical produced its graph');
+
+  const stored = [...annotationPersistence.getAll().entries()];
+  assert.equal(stored.length, 1, 'one annotation was persisted');
+  const [, extension] = stored[0];
+  assert.equal(extension.caseId, testCase.id);
+  assert.equal(extension.metadata.type, 'osint_investigation');
+  assert.equal(extension.metadata.kind, 'text');
+  assert.ok(
+    Array.isArray(extension.metadata.correlation?.nodes) &&
+      extension.metadata.correlation.nodes.length > 0,
+    'the entity graph persisted',
+  );
+  const readBack = await service.getInvestigationsForCase(testCase.id);
+  assert.equal(readBack.length, 1);
+});
+
+test('an investigation without case backends persists nothing', async (t) => {
+  const data = fakeStorage(t);
+  silenceConsole(t);
+  const service = createDefaultOSINTService();
+  const result = await service.investigate('casey@example.com');
+  assert.equal(result.success, true);
+  assert.equal(
+    data.has('gev_osint_annotations'),
+    false,
+    'no annotation store is written without backends',
+  );
+  // Without the reader, the honest answer is an empty list.
+  assert.deepEqual(await service.getInvestigationsForCase('x'), []);
 });

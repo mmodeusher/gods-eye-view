@@ -5591,5 +5591,12 @@
   "The number {number} is saved in {count} lookups for this case.": {
     "one": "Numret {number} är sparat i {count} sökning i det här fallet.",
     "other": "Numret {number} är sparat i {count} sökningar i det här fallet."
-  }
+  },
+  "Saved findings": "Sparade fynd",
+  "Entities": "Entiter",
+  "Edges": "Kanter",
+  "Free-source findings": "Fynd från gratis källor",
+  "Scraper findings": "Scraper-fynd",
+  "Free-source correlation": "Korrelation från gratis källor",
+  "Scraper correlation": "Scraper-korrelation"
 }

@@ -5778,5 +5778,12 @@
     "one": "המספר {number} שמור ב-{count} בדיקה לתיק זה.",
     "two": "המספר {number} שמור ב-{count} בדיקות לתיק זה.",
     "other": "המספר {number} שמור ב-{count} בדיקות לתיק זה."
-  }
+  },
+  "Saved findings": "ממצאים שמורים",
+  "Entities": "ישויות",
+  "Edges": "קצוות",
+  "Free-source findings": "ממצאי מקורות חינמיים",
+  "Scraper findings": "ממצאי הסורקים",
+  "Free-source correlation": "קורלציה של מקורות חינמיים",
+  "Scraper correlation": "קורלציית הסורקים"
 }

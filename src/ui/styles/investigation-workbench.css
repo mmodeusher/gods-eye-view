@@ -233,6 +233,21 @@
   text-transform: uppercase;
 }
 
+/* A findings group: the deterministic facts, the opt-in free-source rows
+   and the scoped scraper rows each read under their own heading, so a
+   source-labelled row is never mistaken for a deterministic fact. The
+   rows themselves keep the .workbench-finding surface. */
+.workbench-finding-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
 /* ── Username platform templates ──────────────────────────────────────
    One row per bundled template: the platform name, its display-only URL
    convention (ellipsised — the row never stretches the card), and the
@@ -285,6 +300,43 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+
+/* The layer a correlation section's graph came from (the vertical's own
+   graph, the free-source graph, the scraper graph): a heading plus the
+   layer's code as data in a mono chip — never a dressed-up claim. */
+.workbench-correlation__origin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* One extracted entity: its kind as a kit chip, its label as the fact,
+   and the source that produced it — the honest provenance row. */
+.workbench-entity {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.workbench-entity__label {
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.workbench-entity__source {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
 }
 
 .workbench-correlation__group {

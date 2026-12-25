@@ -19,12 +19,28 @@ import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
 
 import { useInvestigationStore } from '../stores/investigation.js';
-import { InvestigationWorkbench } from '../investigationWorkbench.js';
+import {
+  InvestigationWorkbench,
+  findingSectionsOf,
+} from '../investigationWorkbench.js';
 import {
   detectInputKind,
   handlerForKind,
 } from '../../investigation/osint/osintInputKind.js';
-import { createDefaultOSINTService } from '../../investigation/osintService.js';
+import {
+  createDefaultOSINTService,
+  FREE_SOURCE_LIMITS_LABEL,
+  SCRAPER_SCOPE_LABEL,
+  SCRAPER_LIMITS_LABEL,
+} from '../../investigation/osintService.js';
+import {
+  HIBP_SOURCE_LABEL,
+  GRAVATAR_EXISTS_LABEL,
+} from '../../investigation/osint/freeSourceAdapter.js';
+import {
+  PEOPLE_SEARCH_ROW_LABEL,
+  SCRAPED_UNVERIFIED_LABEL,
+} from '../../investigation/osint/scraperAdapter.js';
 import { buildEntityGraph } from '../../investigation/osint/entityGraph.js';
 import { buildExifJpeg } from '../../testSupport/exifFixture.mjs';
 import { until } from '../../testSupport/until.mjs';
@@ -388,10 +404,15 @@ test('investigating free text runs the correlation vertical and shows its honest
   assert.ok(card);
   assert.ok(Number(facts['Correlatable entities']) > 0);
   // A single-source run has no cross-source edges or ranked pivots — the
-  // graph groups stay out of the way rather than render empty.
+  // empty graph groups stay out of the way rather than render empty. The
+  // extracted entities themselves are real data and render as the honest
+  // provenance rows they are (kind chip, label, source).
   assert.equal(facts['Correlation edges'], '0');
   assert.equal(facts['Ranked pivots'], '0');
-  assert.equal(card.querySelector('.workbench-correlation'), null);
+  const entities = card.querySelectorAll('.workbench-entity');
+  assert.ok(entities.length > 0, 'the extracted entities render');
+  assert.equal(card.querySelectorAll('.workbench-pivot').length, 0);
+  assert.equal(card.querySelectorAll('.workbench-edge-group').length, 0);
   // The hypothesis-engine note is visible with the results.
   assert.match(
     card.querySelector('.workbench-result__note')?.textContent ?? '',
@@ -500,6 +521,266 @@ test('the correlation graph renders pivots and grouped edges as a readable list'
     card.querySelector('.workbench-result__note').textContent,
     /hypothesis engine/i,
   );
+});
+
+// ── The display/persistence polish pass: source-labelled findings and the
+// free-source/scraper correlation graphs read well in the workbench ───────────
+
+/** The fixture graph the pivot/edge tests use: two sources, one email. */
+function twoSourceEmailGraph() {
+  return buildEntityGraph([
+    {
+      type: 'text',
+      sourceId: 'input',
+      input: 'email casey@example.com',
+      success: true,
+      timestamp: '2026-12-24T00:00:00.000Z',
+    },
+    {
+      type: 'text',
+      sourceId: 'case-1:ann-1',
+      input: 'contact casey@example.com',
+      success: true,
+      timestamp: '2026-12-24T00:00:00.000Z',
+    },
+  ]);
+}
+
+test('free-source findings render grouped, source-labelled, with the honest limits row', async (t) => {
+  const { store, stack } = mount(t);
+  const result = {
+    kind: 'email',
+    handler: 'email',
+    input: 'casey@example.com',
+    success: true,
+    source: 'live',
+    stub: false,
+    findings: [
+      { label: 'Email', value: 'casey@example.com' },
+      {
+        label: HIBP_SOURCE_LABEL,
+        value: '1 breach(es): Adobe',
+      },
+      {
+        label: GRAVATAR_EXISTS_LABEL,
+        value:
+          'A Gravatar profile exists — self-declared name "Casey Morgan", a signal, never proof of identity.',
+      },
+      {
+        label: FREE_SOURCE_LIMITS_LABEL,
+        value:
+          'Phone-number-to-owner-name and social-account-existence are NOT reliably achievable from free sources.',
+      },
+    ],
+    leads: [],
+    note: null,
+    timestamp: '2026-12-24T00:00:00.000Z',
+    freeSources: {
+      enabled: true,
+      calls: [],
+      note: 'Opt-in free-source lookups only.',
+      correlation: twoSourceEmailGraph(),
+    },
+  };
+  store.publish({
+    results: [
+      {
+        id: 1,
+        input: 'casey@example.com',
+        kind: 'email',
+        at: '2026-12-24T00:00:00.000Z',
+        result,
+        // The owner groups the findings by the layer that produced them;
+        // the view renders the published groups.
+        findingGroups: findingSectionsOf(result),
+      },
+    ],
+    turns: [],
+  });
+  await nextTick();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const card = panel.querySelector('.workbench-result');
+
+  // The deterministic fact stays in the core rows; the source-labelled rows
+  // render under the free-source heading, and the limits row stays visible.
+  const groups = [...card.querySelectorAll('.workbench-finding-group')];
+  const freeGroup = groups.find(
+    (group) =>
+      group.querySelector('.workbench-section__heading')?.textContent ===
+      'Free-source findings',
+  );
+  assert.ok(freeGroup, 'the free-source group renders under its heading');
+  const freeLabels = [...freeGroup.querySelectorAll('.workbench-finding__label')].map(
+    (row) => row.textContent,
+  );
+  assert.ok(freeLabels.includes(HIBP_SOURCE_LABEL), 'the HIBP row is source-labelled');
+  assert.ok(
+    freeLabels.includes(GRAVATAR_EXISTS_LABEL),
+    'the Gravatar row is source-labelled',
+  );
+  assert.ok(
+    freeLabels.includes(FREE_SOURCE_LIMITS_LABEL),
+    'the honest limits row stays visible inside the group',
+  );
+  const coreGroup = groups.find(
+    (group) => !group.querySelector('.workbench-section__heading'),
+  );
+  assert.ok(coreGroup, 'the deterministic facts render as the core rows');
+  assert.deepEqual(
+    [...coreGroup.querySelectorAll('.workbench-finding__label')].map(
+      (row) => row.textContent,
+    ),
+    ['Email'],
+    'the deterministic fact is not dressed up as a free-source row',
+  );
+
+  // The free-source correlation graph renders tagged with its layer: the
+  // entities by kind and source, the ranked pivots, the grouped edges.
+  const correlation = card.querySelector('.workbench-correlation');
+  assert.ok(correlation, 'the free-source correlation section renders');
+  assert.equal(
+    correlation.querySelector('.workbench-correlation__origin .ui-badge')
+      ?.textContent,
+    'free-source',
+    'the section is tagged with the layer that built it',
+  );
+  assert.ok(
+    correlation.querySelectorAll('.workbench-entity').length > 0,
+    'the entity graph renders its nodes',
+  );
+  assert.ok(
+    correlation.querySelectorAll('.workbench-pivot').length > 0,
+    'the ranked pivots render',
+  );
+  assert.ok(
+    correlation.querySelectorAll('.workbench-edge-group').length > 0,
+    'the scored edges render',
+  );
+
+  // Banned-claim honesty: nothing rendered claims identity or account
+  // existence beyond what the sources said.
+  const text = card.textContent.toLowerCase();
+  for (const banned of [
+    'account confirmed',
+    'identity confirmed',
+    'is the same person',
+    'account found',
+  ]) {
+    assert.ok(!text.includes(banned), `invented claim leaked: ${banned}`);
+  }
+});
+
+test('scraper findings render grouped with the scope and limits rows', async (t) => {
+  const { store, stack } = mount(t);
+  const result = {
+    kind: 'username',
+    handler: 'username',
+    input: '@casey_dev',
+    success: true,
+    source: 'live',
+    stub: false,
+    findings: [
+      { label: 'Handle', value: 'casey_dev' },
+      {
+        label: `GitHub — ${SCRAPED_UNVERIFIED_LABEL}`,
+        value:
+          'A page was served — NOT proof an account exists. Scraped, unverified.',
+      },
+      {
+        label: PEOPLE_SEARCH_ROW_LABEL,
+        value: 'Page-level facts only. Scraped, unverified.',
+      },
+      { label: SCRAPER_SCOPE_LABEL, value: '3 of 40 platforms checked.' },
+      {
+        label: SCRAPER_LIMITS_LABEL,
+        value:
+          'Requesting these pages can violate the platforms Terms of Service.',
+      },
+    ],
+    leads: [],
+    note: null,
+    timestamp: '2026-12-24T00:00:00.000Z',
+    scrapers: {
+      enabled: true,
+      handleChecks: [],
+      note: 'Scoped, opt-in scrapers only.',
+      correlation: twoSourceEmailGraph(),
+    },
+  };
+  store.publish({
+    results: [
+      {
+        id: 1,
+        input: '@casey_dev',
+        kind: 'username',
+        at: '2026-12-24T00:00:00.000Z',
+        result,
+        findingGroups: findingSectionsOf(result),
+      },
+    ],
+    turns: [],
+  });
+  await nextTick();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const card = panel.querySelector('.workbench-result');
+
+  const groups = [...card.querySelectorAll('.workbench-finding-group')];
+  const scraperGroup = groups.find(
+    (group) =>
+      group.querySelector('.workbench-section__heading')?.textContent ===
+      'Scraper findings',
+  );
+  assert.ok(scraperGroup, 'the scraper group renders under its heading');
+  const scraperLabels = [
+    ...scraperGroup.querySelectorAll('.workbench-finding__label'),
+  ].map((row) => row.textContent);
+  assert.ok(
+    scraperLabels.includes(`GitHub — ${SCRAPED_UNVERIFIED_LABEL}`),
+    'the handle-existence row keeps its "scraped, unverified" label',
+  );
+  assert.ok(
+    scraperLabels.includes(PEOPLE_SEARCH_ROW_LABEL),
+    'the people-search row renders',
+  );
+  assert.ok(
+    scraperLabels.includes(SCRAPER_SCOPE_LABEL),
+    'the honest scope row stays visible',
+  );
+  assert.ok(
+    scraperLabels.includes(SCRAPER_LIMITS_LABEL),
+    'the honest limits row stays visible',
+  );
+  const coreGroup = groups.find(
+    (group) => !group.querySelector('.workbench-section__heading'),
+  );
+  assert.deepEqual(
+    [...coreGroup.querySelectorAll('.workbench-finding__label')].map(
+      (row) => row.textContent,
+    ),
+    ['Handle'],
+    'the deterministic fact is not dressed up as a scraper row',
+  );
+
+  // The scraper correlation section is tagged with its layer.
+  const correlation = card.querySelector('.workbench-correlation');
+  assert.ok(correlation);
+  assert.equal(
+    correlation.querySelector('.workbench-correlation__origin .ui-badge')
+      ?.textContent,
+    'scraper',
+    'the section is tagged with the layer that built it',
+  );
+
+  // Banned-claim honesty.
+  const text = card.textContent.toLowerCase();
+  for (const banned of [
+    'account confirmed',
+    'identity confirmed',
+    'is the same person',
+    'account found',
+  ]) {
+    assert.ok(!text.includes(banned), `invented claim leaked: ${banned}`);
+  }
 });
 
 test('picking a file runs the EXIF pipeline and renders its findings', async (t) => {

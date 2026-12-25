@@ -5404,5 +5404,12 @@
   "No correlated entities in this case yet.": "此案件中尚无可关联的实体。",
   "The number {number} is saved in {count} lookups for this case.": {
     "other": "号码 {number} 在此案件中已保存 {count} 次查询。"
-  }
+  },
+  "Saved findings": "已保存的发现",
+  "Entities": "实体",
+  "Edges": "边",
+  "Free-source findings": "免费来源发现",
+  "Scraper findings": "爬虫发现",
+  "Free-source correlation": "免费来源关联",
+  "Scraper correlation": "爬虫关联"
 }

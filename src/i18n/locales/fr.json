@@ -5778,5 +5778,12 @@
     "one": "Le numéro {number} est enregistré dans {count} recherche pour cette affaire.",
     "many": "Le numéro {number} est enregistré dans {count} recherches pour cette affaire.",
     "other": "Le numéro {number} est enregistré dans {count} recherches pour cette affaire."
-  }
+  },
+  "Saved findings": "Constats enregistrés",
+  "Entities": "Entités",
+  "Edges": "Arêtes",
+  "Free-source findings": "Constats de sources gratuites",
+  "Scraper findings": "Constats des scrapers",
+  "Free-source correlation": "Corrélation des sources gratuites",
+  "Scraper correlation": "Corrélation des scrapers"
 }

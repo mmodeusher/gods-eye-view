@@ -6339,5 +6339,12 @@
     "few": "الرقم {number} محفوظ في {count} استعلامات لهذه الحالة.",
     "many": "الرقم {number} محفوظ في {count} استعلامًا لهذه الحالة.",
     "other": "الرقم {number} محفوظ في {count} استعلامات لهذه الحالة."
-  }
+  },
+  "Saved findings": "النتائج المحفوظة",
+  "Entities": "كيانات",
+  "Edges": "حواف",
+  "Free-source findings": "نتائج المصادر المجانية",
+  "Scraper findings": "نتائج كاشطي الويب",
+  "Free-source correlation": "ارتباط المصادر المجانية",
+  "Scraper correlation": "ارتباط كاشطي الويب"
 }

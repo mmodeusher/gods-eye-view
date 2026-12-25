@@ -5778,5 +5778,12 @@
     "one": "El número {number} está guardado en {count} búsqueda para este caso.",
     "many": "El número {number} está guardado en {count} búsquedas para este caso.",
     "other": "El número {number} está guardado en {count} búsquedas para este caso."
-  }
+  },
+  "Saved findings": "Hallazgos guardados",
+  "Entities": "Entidades",
+  "Edges": "Aristas",
+  "Free-source findings": "Hallazgos de fuentes gratuitas",
+  "Scraper findings": "Hallazgos de scrapers",
+  "Free-source correlation": "Correlación de fuentes gratuitas",
+  "Scraper correlation": "Correlación de scrapers"
 }

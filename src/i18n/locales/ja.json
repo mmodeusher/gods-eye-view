@@ -5404,5 +5404,12 @@
   "No correlated entities in this case yet.": "この事件にはまだ相関するエンティティはありません。",
   "The number {number} is saved in {count} lookups for this case.": {
     "other": "この事件では番号 {number} が {count} 件の検索で保存されています。"
-  }
+  },
+  "Saved findings": "保存された発見事項",
+  "Entities": "エンティティ",
+  "Edges": "エッジ",
+  "Free-source findings": "フリーソースの発見事項",
+  "Scraper findings": "スクレイパーの発見事項",
+  "Free-source correlation": "フリーソースとの相関",
+  "Scraper correlation": "スクレイパーとの相関"
 }

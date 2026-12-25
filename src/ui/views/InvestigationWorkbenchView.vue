@@ -115,11 +115,78 @@ function formatFindingValue(value) {
 }
 
 /**
+ * The findings as the render sections carry them. The owner
+ * (investigationWorkbench.js — the module that sits beside the service)
+ * groups the findings by the layer that produced them and publishes the
+ * groups on each result entry: the deterministic facts, the opt-in
+ * free-source rows, then the scoped scraper rows, each under its heading
+ * stored as msg() English and worded here with t() (docs/I18N.md). A
+ * published result without groups (an older published state) renders every
+ * row as the core rows, as before. An empty group renders no section.
+ */
+function findingSectionsOf(item) {
+  const published = Array.isArray(item.findingGroups)
+    ? item.findingGroups
+    : null;
+  if (published?.length) {
+    return published
+      .map((group) => ({
+        origin: group.origin ?? null,
+        heading: group.heading ? t(group.heading) : null,
+        findings: Array.isArray(group.findings) ? group.findings : [],
+      }))
+      .filter((group) => group.findings.length);
+  }
+  const findings = item.result?.findings ?? [];
+  return findings.length
+    ? [{ origin: null, heading: null, findings }]
+    : [];
+}
+
+/**
+ * The correlation graphs one result carries, in a legible order: the
+ * vertical's own graph, then the free-source graph, then the scraper
+ * graph — each tagged with the layer that produced it (null for the
+ * vertical). A graph without entities, edges or pivots stays out of the
+ * way rather than render empty.
+ */
+function correlationSectionsOf(result) {
+  const sections = [];
+  const add = (origin, graph) => {
+    if (!graph || typeof graph !== 'object') return;
+    const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+    const edges = Array.isArray(graph.edges) ? graph.edges : [];
+    const pivots = Array.isArray(graph.pivots) ? graph.pivots : [];
+    if (!nodes.length && !edges.length && !pivots.length) return;
+    sections.push({ origin, nodes, edges, pivots });
+  };
+  add(null, result?.correlation);
+  if (result?.freeSources?.enabled === true) {
+    add('free-source', result.freeSources.correlation);
+  }
+  if (result?.scrapers?.enabled === true) {
+    add('scraper', result.scrapers.correlation);
+  }
+  return sections;
+}
+
+/**
+ * The heading a correlation section's layer carries. The layer code itself
+ * (`free-source`, `scraper`) is data and rides in a chip beside it; the
+ * heading is UI copy and follows the locale.
+ */
+function correlationOriginLabel(origin) {
+  if (origin === 'free-source') return t('Free-source correlation');
+  if (origin === 'scraper') return t('Scraper correlation');
+  return t('Correlations');
+}
+
+/**
  * The correlation edges grouped by kind, keeping the engine's deterministic
  * order (its edges arrive sorted by kind).
  */
-function edgeGroupsOf(result) {
-  const edges = result?.correlation?.edges ?? [];
+function edgeGroupsOf(graph) {
+  const edges = graph?.edges ?? [];
   const groups = [];
   const byKind = new Map();
   for (const edge of edges) {
@@ -135,8 +202,8 @@ function edgeGroupsOf(result) {
 }
 
 /** The label of the graph node an edge endpoint names (the id when absent). */
-function nodeLabelOf(result, id) {
-  const node = (result?.correlation?.nodes ?? []).find(
+function nodeLabelOf(graph, id) {
+  const node = (graph?.nodes ?? []).find(
     (candidate) => candidate.id === id,
   );
   return node?.label ?? node?.value ?? id;
@@ -244,21 +311,37 @@ function nodeLabelOf(result, id) {
             {{ item.result.note }}
           </p>
           <template v-else-if="item.result">
-            <div
-              v-if="item.result.findings?.length"
-              class="workbench-findings"
+            <!-- The findings render grouped by the layer that produced
+                 them: the deterministic facts, then the opt-in free-source
+                 rows, then the scoped scraper rows — every row source-
+                 labelled, the honest limits and scope rows visible inside
+                 their group (the facade's result is data: the rows are
+                 never translated, docs/I18N.md). -->
+            <section
+              v-for="group in findingSectionsOf(item)"
+              :key="group.origin ?? 'core'"
+              class="workbench-finding-group"
             >
-              <div
-                v-for="(finding, index) in item.result.findings"
-                :key="`${item.id}-finding-${index}`"
-                class="workbench-finding"
+              <span
+                v-if="group.heading"
+                class="workbench-section__heading"
+                >{{ group.heading }}</span
               >
-                <span class="workbench-finding__label">{{ finding.label }}</span>
-                <span class="workbench-finding__value">{{
-                  formatFindingValue(finding.value)
-                }}</span>
+              <div class="workbench-findings">
+                <div
+                  v-for="(finding, index) in group.findings"
+                  :key="`${item.id}-${group.origin ?? 'core'}-finding-${index}`"
+                  class="workbench-finding"
+                >
+                  <span class="workbench-finding__label">{{
+                    finding.label
+                  }}</span>
+                  <span class="workbench-finding__value">{{
+                    formatFindingValue(finding.value)
+                  }}</span>
+                </div>
               </div>
-            </div>
+            </section>
             <p v-if="item.result.summary" class="workbench-result__summary">
               {{ item.result.summary.text }}
             </p>
@@ -285,24 +368,57 @@ function nodeLabelOf(result, id) {
                 >
               </div>
             </section>
+            <!-- The correlation graphs, one section per layer that built
+                 one: the vertical's own graph, the free-source graph, the
+                 scraper graph — each tagged with its layer, its entities
+                 listed by kind and source, its pivots ranked with their
+                 reasons, and its edges grouped by kind (the engine's own
+                 deterministic order). An empty group stays out of the way
+                 rather than render empty; a graph is a hypothesis engine's
+                 output, never an identification. -->
             <section
-              v-if="
-                item.result.correlation &&
-                (item.result.correlation.pivots?.length ||
-                  item.result.correlation.edges?.length)
-              "
+              v-for="section in correlationSectionsOf(item.result)"
+              :key="section.origin ?? 'graph'"
               class="workbench-correlation"
             >
               <div
-                v-if="item.result.correlation.pivots?.length"
+                v-if="section.origin"
+                class="workbench-correlation__origin"
+              >
+                <span class="workbench-section__heading">{{
+                  correlationOriginLabel(section.origin)
+                }}</span>
+                <UiBadge mono>{{ section.origin }}</UiBadge>
+              </div>
+              <div
+                v-if="section.nodes.length"
+                class="workbench-correlation__group"
+              >
+                <span class="workbench-section__heading">{{
+                  t('Entities')
+                }}</span>
+                <div
+                  v-for="node in section.nodes"
+                  :key="node.id"
+                  class="workbench-entity"
+                >
+                  <UiChip mono>{{ node.kind }}</UiChip>
+                  <span class="workbench-entity__label">{{ node.label }}</span>
+                  <span class="workbench-entity__source">{{
+                    node.source
+                  }}</span>
+                </div>
+              </div>
+              <div
+                v-if="section.pivots.length"
                 class="workbench-correlation__group"
               >
                 <span class="workbench-section__heading">{{
                   t('Ranked pivots')
                 }}</span>
                 <div
-                  v-for="(pivot, index) in item.result.correlation.pivots"
-                  :key="`${item.id}-pivot-${index}`"
+                  v-for="(pivot, index) in section.pivots"
+                  :key="`${item.id}-${section.origin ?? 'graph'}-pivot-${index}`"
                   class="workbench-pivot"
                 >
                   <div class="workbench-pivot__head">
@@ -320,14 +436,14 @@ function nodeLabelOf(result, id) {
                 </div>
               </div>
               <div
-                v-if="edgeGroupsOf(item.result).length"
+                v-if="edgeGroupsOf(section).length"
                 class="workbench-correlation__group"
               >
                 <span class="workbench-section__heading">{{
                   t('Correlations')
                 }}</span>
                 <div
-                  v-for="group in edgeGroupsOf(item.result)"
+                  v-for="group in edgeGroupsOf(section)"
                   :key="group.kind"
                   class="workbench-edge-group"
                 >
@@ -344,13 +460,13 @@ function nodeLabelOf(result, id) {
                   >
                     <div class="workbench-edge__ends">
                       <span class="workbench-edge__end">{{
-                        nodeLabelOf(item.result, edge.from)
+                        nodeLabelOf(section, edge.from)
                       }}</span>
                       <span class="workbench-edge__link" aria-hidden="true"
                         >↔</span
                       >
                       <span class="workbench-edge__end">{{
-                        nodeLabelOf(item.result, edge.to)
+                        nodeLabelOf(section, edge.to)
                       }}</span>
                     </div>
                     <div class="workbench-edge__meta">

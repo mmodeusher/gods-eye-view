@@ -44,6 +44,18 @@ import {
   PEOPLE_SEARCH_ROW_LABEL,
   SCRAPED_UNVERIFIED_LABEL,
 } from './osint/scraperAdapter.js';
+import {
+  CUSTOM_SEARCH_SOURCE_LABEL,
+  CUSTOM_SEARCH_FREE_QUERIES_PER_DAY,
+  CUSTOM_SEARCH_RESULTS_PER_QUERY,
+  MAX_CUSTOM_SEARCH_QUERIES_PER_LOOKUP,
+} from './osint/customSearchAdapter.js';
+import {
+  generateDorks,
+  DORKING_NOTE,
+  SUGGESTED_DORK_ROW_LABEL,
+  DORKING_LIMITS_ROW_LABEL,
+} from './osint/dorkGenerator.js';
 import { HANDLE_PLATFORMS } from './osint/data/handlePlatforms.js';
 
 /**
@@ -214,7 +226,7 @@ function describeFindings(kind, lookup) {
       if (finding) push(finding.label, finding.value);
     }
     push(
-      'Free-source limits',
+      FREE_SOURCE_LIMITS_LABEL,
       'Phone-number-to-owner-name and social-account-existence are NOT ' +
         'reliably achievable from free sources (they need paid CNAM, or ' +
         'the separate opt-in scraper layer below — which is labelled ' +
@@ -239,7 +251,7 @@ function describeFindings(kind, lookup) {
       if (finding) push(finding.label, finding.value);
     }
     push(
-      'Scraper scope',
+      SCRAPER_SCOPE_LABEL,
       `${HANDLE_EXISTENCE_PLATFORMS.length} of ${HANDLE_PLATFORMS.length} ` +
         `bundled platforms have a verified existence signal and were ` +
         `checked; ${UNSUPPORTED_HANDLE_PLATFORMS.length} were probed and ` +
@@ -248,7 +260,7 @@ function describeFindings(kind, lookup) {
         'osint/scraperAdapter.js for the verified table.',
     );
     push(
-      'Scraper limits',
+      SCRAPER_LIMITS_LABEL,
       "Requesting these pages can violate the platforms' Terms of Service; " +
         'people-search aggregators add legal and privacy weight (their data ' +
         'is third-party-sourced and frequently inaccurate). These scrapers ' +
@@ -256,6 +268,29 @@ function describeFindings(kind, lookup) {
         'time. A 200 is NOT proof an account exists and a 404 is NOT proof ' +
         'it does not. Every finding above is lead material, never proof; ' +
         'nothing here bypasses auth or paywalls or harvests in bulk.',
+    );
+  }
+
+  // Opt-in Google Custom Search dorking findings are labelled "Google
+  // Custom Search — indexed public result" and kept visibly apart from the
+  // deterministic facts above. They render only when the adapter actually
+  // ran; the limits row states plainly the free-tier cap, the ToS reality
+  // of the programmatic web-search path, and the index-completeness caveat.
+  const customSearch = lookup.customSearch;
+  if (customSearch?.enabled === true) {
+    for (const call of customSearch.calls ?? []) {
+      const finding = describeCustomSearchCall(call);
+      if (finding) push(finding.label, finding.value);
+    }
+    push(
+      'Custom Search limits',
+      `Official Google Custom Search JSON API only (~${CUSTOM_SEARCH_FREE_QUERIES_PER_DAY} ` +
+        `free queries/day, ${CUSTOM_SEARCH_RESULTS_PER_QUERY} results per query; at most ` +
+        `${MAX_CUSTOM_SEARCH_QUERIES_PER_LOOKUP} dork queries per lookup). Programmatic ` +
+        "google.com/search is anti-bot-walled and against Google's Terms of Service — " +
+        'never queried here. Dorks surface what the engine has INDEXED, which is ' +
+        'incomplete and delayed and may include removed content. Every finding above ' +
+        'is lead material, never proof.',
     );
   }
   return findings;
@@ -338,6 +373,47 @@ function describePeopleSearchCall(call) {
       ? `${bits.join('; ')}. ${call.data?.caveat || ''}`.trim()
       : 'The aggregator served a page — page-level facts only. Scraped, ' +
         'unverified.',
+  };
+}
+
+/**
+ * One labelled finding row for a Google Custom Search call, or null when
+ * the call is unrecognizable. Never embellished: a failed call reports its
+ * own note ("unavailable offline", a rejected key, a quota wall, an HTTP
+ * status); a hit reports exactly the indexed pages the API returned,
+ * source-labelled. Nothing is invented — no "account confirmed", no
+ * "identity confirmed", ever; an indexed page is a lead, not proof.
+ * @param {Object} call - Normalised Custom Search call result
+ * @returns {{ label: string, value: unknown } | null}
+ */
+function describeCustomSearchCall(call) {
+  if (!call || typeof call !== 'object') return null;
+  const label = CUSTOM_SEARCH_SOURCE_LABEL;
+  if (call.ok !== true) {
+    return {
+      label,
+      value: call.note || call.error || 'lookup failed',
+    };
+  }
+  const items = Array.isArray(call.data?.items) ? call.data.items : [];
+  if (!items.length) {
+    return {
+      label,
+      value:
+        'No indexed results returned for this dork — a miss is NOT proof ' +
+        'nothing exists; indexing is incomplete and delayed.',
+    };
+  }
+  const links = items
+    .map((item) => item?.link)
+    .filter(Boolean)
+    .slice(0, 5);
+  return {
+    label,
+    value:
+      `${items.length} indexed result(s): ${links.join(', ')}` +
+      (items.length > links.length ? ', …' : '') +
+      ' — indexed public pages, leads not proof.',
   };
 }
 
@@ -448,6 +524,19 @@ function describeFreeSourceCall(call) {
 }
 
 /**
+ * The label the honest free-source limits row carries. Exported so the UI
+ * can group the source-labelled findings without re-deriving the wording
+ * (docs/I18N.md: the finding rows are data, rendered as they are).
+ */
+export const FREE_SOURCE_LIMITS_LABEL = 'Free-source limits';
+
+/** The label the honest scraper scope row carries (see above). */
+export const SCRAPER_SCOPE_LABEL = 'Scraper scope';
+
+/** The label the honest scraper limits row carries (see above). */
+export const SCRAPER_LIMITS_LABEL = 'Scraper limits';
+
+/**
  * localStorage key holding the AI configuration (`{ baseUrl, model }`),
  * separate from the result cache (`gev_osint_cache`).
  */
@@ -486,6 +575,19 @@ export const FREE_SOURCES_CONFIG_STORAGE_KEY = 'gev_osint_free_sources';
 export const SCRAPERS_CONFIG_STORAGE_KEY = 'gev_osint_scrapers';
 
 /**
+ * localStorage key holding the opt-in Google dorking configuration
+ * (`{ enabled, apiKey?, cx? }`). The Google Custom Search JSON API adapter
+ * is OFF by default — user decision, 2026-12-25 — and only an explicit
+ * `{ enabled: true }` persisted here turns it on. The API key and the
+ * search-engine (cx) id are opt-in, user-supplied settings (the official
+ * path has no keyless mode); they are stored here and never returned by
+ * {@link OSINTService.getDorkingStatus}. Programmatic google.com/search is
+ * NEVER an option here — it is anti-bot-walled and against Google's Terms
+ * of Service; the Custom Search JSON API is the only official path.
+ */
+export const DORKING_CONFIG_STORAGE_KEY = 'gev_osint_dorking';
+
+/**
  * The resolver handlers the scoped opt-in scrapers may enrich: username
  * (handle-existence checks) and correlation (one people-search lookup for
  * the first name-like token, never bulk).
@@ -498,6 +600,15 @@ const SCRAPER_HANDLERS = Object.freeze(new Set(['username', 'correlation']));
  */
 const FREE_SOURCE_HANDLERS = Object.freeze(
   new Set(['email', 'phone', 'domain', 'ip']),
+);
+
+/**
+ * The resolver handlers the Google dorking layer may enrich: every vertical
+ * with a dorkable identifier. `media` is deliberately absent — a filename
+ * reveals nothing queryable, and guessing would be fabrication.
+ */
+const DORKING_HANDLERS = Object.freeze(
+  new Set(['phone', 'email', 'username', 'domain', 'ip', 'correlation']),
 );
 
 /**
@@ -577,6 +688,33 @@ function readScrapersConfig() {
     const parsed = JSON.parse(saved);
     if (!parsed || typeof parsed !== 'object') return null;
     return { enabled: parsed.enabled === true };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the persisted opt-in Google dorking configuration, or null when
+ * absent/unreadable. Absent means OFF: the default is honest by construction
+ * — no Custom Search call is ever made until the user opts in. The API key
+ * and search-engine (cx) id are secrets and are kept as-is (trimmed) when
+ * present; they are never surfaced by the status accessor.
+ * @returns {{ enabled: boolean, apiKey?: string, cx?: string } | null}
+ */
+function readDorkingConfig() {
+  try {
+    const saved = localStorage.getItem(DORKING_CONFIG_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const config = { enabled: parsed.enabled === true };
+    if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
+      config.apiKey = parsed.apiKey.trim();
+    }
+    if (typeof parsed.cx === 'string' && parsed.cx.trim()) {
+      config.cx = parsed.cx.trim();
+    }
+    return config;
   } catch {
     return null;
   }
@@ -729,6 +867,15 @@ export class OSINTService {
     // calls; absent storage means disabled. A single switch covers both
     // scraper families (documented in osint/scraperAdapter.js).
     this._scrapersConfig = readScrapersConfig() || { enabled: false };
+
+    // Opt-in Google dorking (user decision, 2026-12-25): OFF by
+    // construction. The persisted choice decides whether the verticals may
+    // run dork queries through the official Google Custom Search JSON API;
+    // absent storage means disabled. The API key and search-engine (cx) id
+    // are opt-in, user-supplied settings kept here and never surfaced by the
+    // status. Programmatic google.com/search is never an option (anti-bot-
+    // walled + against Google's Terms of Service).
+    this._dorkingConfig = readDorkingConfig() || { enabled: false };
 
     // Lookup statistics
     this._stats = {
@@ -967,6 +1114,78 @@ export class OSINTService {
   }
 
   /**
+   * Turn the opt-in Google dorking layer on or off, persisting the choice in
+   * `gev_osint_dorking`. Mirrors {@link configureFreeSources}'s shape: the
+   * next lookup builds its Custom Search dork queries from this state, and
+   * every dorking result is labelled "Google Custom Search — indexed public
+   * result". OFF is the default and the honest resting state — nothing phones
+   * home unless this says so.
+   *
+   * The Google API key and the search-engine (cx) id are opt-in,
+   * user-supplied settings (the official Custom Search JSON API has no
+   * keyless mode). Each is preserved across an `enabled` toggle unless a
+   * value is supplied; an explicit empty/whitespace string clears it.
+   * Neither is ever returned by {@link getDorkingStatus}.
+   *
+   * @param {Object} [config]
+   * @param {boolean} [config.enabled=false] - Allow Custom Search dork queries
+   * @param {string} [config.apiKey] - Opt-in Google API key ('' clears it)
+   * @param {string} [config.cx] - Opt-in search-engine (cx) id ('' clears it)
+   * @returns {{ enabled: boolean, apiKeyConfigured: boolean, cxConfigured: boolean }} The configuration in use
+   */
+  configureDorking(config = {}) {
+    const enabled = config.enabled === true;
+    let apiKey;
+    if (typeof config.apiKey === 'string') {
+      const key = config.apiKey.trim();
+      if (key) apiKey = key;
+      // An explicitly empty/whitespace key clears it.
+    } else {
+      apiKey = this._dorkingConfig.apiKey;
+    }
+    let cx;
+    if (typeof config.cx === 'string') {
+      const id = config.cx.trim();
+      if (id) cx = id;
+      // An explicitly empty/whitespace id clears it.
+    } else {
+      cx = this._dorkingConfig.cx;
+    }
+    this._dorkingConfig = {
+      enabled,
+      ...(apiKey ? { apiKey } : {}),
+      ...(cx ? { cx } : {}),
+    };
+    try {
+      localStorage.setItem(
+        DORKING_CONFIG_STORAGE_KEY,
+        JSON.stringify(this._dorkingConfig),
+      );
+    } catch (error) {
+      console.warn(
+        '[OSINTService] Failed to persist dorking configuration:',
+        error,
+      );
+    }
+    return this.getDorkingStatus();
+  }
+
+  /**
+   * The opt-in dorking configuration in use (a copy; mutating it changes
+   * nothing). `enabled: false` means the verticals run no Custom Search
+   * queries. `apiKeyConfigured`/`cxConfigured` report whether each secret
+   * is set WITHOUT revealing it — they are never surfaced here.
+   * @returns {{ enabled: boolean, apiKeyConfigured: boolean, cxConfigured: boolean }}
+   */
+  getDorkingStatus() {
+    return {
+      enabled: this._dorkingConfig.enabled === true,
+      apiKeyConfigured: Boolean(this._dorkingConfig.apiKey),
+      cxConfigured: Boolean(this._dorkingConfig.cx),
+    };
+  }
+
+  /**
    * Summarize one lookup result (model brief when a model answers,
    * deterministic rule summary otherwise).
    * @param {{ kind: string, result: unknown, timeoutMs?: number, signal?: AbortSignal }} request
@@ -1063,7 +1282,11 @@ export class OSINTService {
    * @param {unknown} input - Raw investigator input (phone, email, handle,
    *   domain, IP, URL, media reference or free text)
    * @param {Object} [options]
-   * @param {string} [options.caseId] - Associate results with a case
+   * @param {string} [options.caseId] - Associate results with a case; with
+   *   the case backends injected, a successful run's findings and
+   *   correlation graph persist into this case (else the active one) as
+   *   `osint_investigation` annotations the case re-displays on selection
+   * @param {boolean} [options.saveToCase=true] - Persist nothing when false
    * @param {boolean} [options.forceRefresh=false] - Bypass cache
    * @param {boolean} [options.withAi=false] - Attach AI summary + leads
    * @param {number} [options.timeoutMs] - AI timeout when withAi
@@ -1202,6 +1425,23 @@ export class OSINTService {
       };
     }
 
+    // The opt-in dorking switch gates the Google Custom Search dork queries
+    // the verticals may run. Absent storage means disabled, so
+    // context.customSearch is only ever set when the user opted in; the same
+    // injected transport serves it. The API key and search-engine (cx) id
+    // ride along when configured — with either absent, the adapter reports
+    // an honest "not queried" and makes zero network calls.
+    if (this._dorkingConfig.enabled === true && DORKING_HANDLERS.has(handler)) {
+      context.customSearch = {
+        enabled: true,
+        ...(this._dorkingConfig.apiKey
+          ? { apiKey: this._dorkingConfig.apiKey }
+          : {}),
+        ...(this._dorkingConfig.cx ? { cx: this._dorkingConfig.cx } : {}),
+        ...(this._aiFetchImpl ? { fetchImpl: this._aiFetchImpl } : {}),
+      };
+    }
+
     // The correlation vertical reads the cases' stored annotations through
     // the injected backends (the Phase-3 discipline) — but only when a
     // case is named and the backends exist. Without them the engine's case
@@ -1268,6 +1508,27 @@ export class OSINTService {
             ? lookup.caseMatches
             : [],
         };
+      }
+    }
+
+    // Pure-local dork suggestions ride every successful result: the dork
+    // generator is string composition with zero network, so the suggested
+    // dorks render as labelled findings rows (lead material, never proof)
+    // whether or not the opt-in Custom Search adapter is on.
+    if (lookup.success === true) {
+      const dorks = generateDorks({ kind, value });
+      if (dorks.length) {
+        investigation.suggestedDorks = dorks;
+        for (const dorkRecord of dorks) {
+          investigation.findings.push({
+            label: SUGGESTED_DORK_ROW_LABEL,
+            value: `${dorkRecord.query} — ${dorkRecord.rationale}`,
+          });
+        }
+        investigation.findings.push({
+          label: DORKING_LIMITS_ROW_LABEL,
+          value: DORKING_NOTE,
+        });
       }
     }
 
@@ -1376,6 +1637,82 @@ export class OSINTService {
           ai: narrative.ai,
           text: narrative.text,
         };
+      }
+    }
+
+    // Opt-in Custom Search dorking findings ride the result, labelled
+    // "Google Custom Search — indexed public result", and the existing
+    // entity engine correlates them against the vertical findings: the
+    // entity graph's additive custom-search branch extracts the domains,
+    // handles and text-scanned identifiers of the indexed result links, so
+    // they co-occurrence-link (never prove) with the identifiers in the
+    // vertical and case findings. The graph is deterministic and local, so
+    // it is always built when the adapter ran; the local-model narration
+    // rides `withAi` like every other AI attachment (heretic-policy-
+    // respecting via the AI client). Additive: a result without dorking
+    // simply omits the field.
+    if (
+      lookup.success === true &&
+      lookup.customSearch?.enabled === true &&
+      Array.isArray(lookup.customSearch.calls)
+    ) {
+      const customSearchResult = {
+        type: 'custom-search',
+        input: value,
+        sourceId: 'custom-search',
+        calls: lookup.customSearch.calls,
+        timestamp: lookup.timestamp || new Date().toISOString(),
+      };
+      const graph = this.buildEntityGraph([lookup, customSearchResult], {
+        ...(typeof options.caseId === 'string' && options.caseId.trim()
+          ? { caseId: options.caseId.trim() }
+          : {}),
+      });
+      investigation.customSearch = {
+        ...lookup.customSearch,
+        correlation: {
+          nodes: graph.nodes,
+          edges: graph.edges,
+          pivots: graph.pivots,
+          caseMatches: graph.caseMatches,
+        },
+      };
+      if (options.withAi === true) {
+        const narrative = await this.correlateEntities({
+          entities: graph.nodes,
+          connections: graph.edges,
+          ...(options.timeoutMs != null
+            ? { timeoutMs: options.timeoutMs }
+            : {}),
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
+        investigation.customSearch.narrative = {
+          ai: narrative.ai,
+          text: narrative.text,
+        };
+      }
+    }
+
+    // The investigation's own findings and correlation graph persist into
+    // the case they ran under — the _savePhoneOSINTToCase discipline from
+    // b7d4fe5df — so a reload re-displays them when the case is selected
+    // again. The case is the one the caller named, else the ACTIVE case;
+    // with no case backends or no case, nothing is persisted (honestly).
+    // Only what was actually found is stored: the findings exactly as they
+    // were labelled and the graph exactly as the engine built it — one
+    // case's annotation never stands under another's.
+    if (
+      investigation.success === true &&
+      options.saveToCase !== false &&
+      this.annotationPersistence &&
+      this.caseManager
+    ) {
+      const caseId =
+        (typeof options.caseId === 'string' && options.caseId.trim()) ||
+        this.caseManager.getActiveCaseId?.() ||
+        null;
+      if (caseId && this.caseManager.getCase(caseId)) {
+        await this._saveInvestigationToCase(caseId, investigation);
       }
     }
 
@@ -1516,6 +1853,79 @@ export class OSINTService {
     } catch (error) {
       console.error(
         '[OSINTService] Failed to save phone OSINT to case:',
+        error,
+      );
+    }
+  }
+
+  /**
+   * Save one investigation's findings and correlation graph to a case as
+   * annotation metadata — the same discipline as {@link
+   * _savePhoneOSINTToCase}: persist the annotation, then link it to the
+   * case. Only what the investigation actually produced is stored (the
+   * findings exactly as they were labelled, the graph exactly as the
+   * engine built it); nothing is dressed up or invented here, and a run
+   * that found nothing stores nothing.
+   * @param {string} caseId - Case ID
+   * @param {InvestigationResult} investigation - The facade's result
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _saveInvestigationToCase(caseId, investigation) {
+    try {
+      const correlation =
+        investigation.correlation ??
+        investigation.freeSources?.correlation ??
+        investigation.scrapers?.correlation ??
+        null;
+      const hasFindings =
+        Array.isArray(investigation.findings) &&
+        investigation.findings.length > 0;
+      if (!hasFindings && !correlation) return;
+
+      const annotationId = `osint_investigation_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+      // Build the investigation metadata for storage.
+      const metadata = {
+        type: 'osint_investigation',
+        kind: investigation.kind,
+        handler: investigation.handler,
+        input: investigation.input,
+        timestamp: investigation.timestamp || new Date().toISOString(),
+        findings: Array.isArray(investigation.findings)
+          ? investigation.findings
+          : [],
+        ...(correlation ? { correlation } : {}),
+        ...(investigation.freeSources?.enabled === true
+          ? { freeSource: true }
+          : {}),
+        ...(investigation.scrapers?.enabled === true ? { scraper: true } : {}),
+      };
+
+      // Build extension with the OSINT annotation type.
+      const extension = {
+        caseId,
+        source: 'osint',
+        metadata,
+        isPersistent: true,
+      };
+
+      // Persist the annotation.
+      if (this.annotationPersistence) {
+        await this.annotationPersistence.persist(annotationId, extension);
+
+        // Add to case if case manager available
+        if (this.caseManager) {
+          this.caseManager.addAnnotationToCase(caseId, annotationId);
+        }
+      } else {
+        console.warn(
+          '[OSINTService] annotationPersistence not available, skipping investigation save',
+        );
+      }
+    } catch (error) {
+      console.error(
+        '[OSINTService] Failed to save investigation findings to case:',
         error,
       );
     }
@@ -1813,6 +2223,48 @@ export class OSINTService {
   }
 
   /**
+   * Get a case's saved investigation annotations — the free-source,
+   * scraper and entity-graph findings {@link investigate} persisted under
+   * it (the counterpart of {@link getPhoneOSINTForCase} for the
+   * correlation results). One case's findings never stand under another's:
+   * the rows are filtered by the stored caseId.
+   * @param {string} caseId - Case ID to query
+   * @returns {Promise<Object[]>} Array of saved investigation annotations
+   */
+  async getInvestigationsForCase(caseId) {
+    if (!this.annotationPersistence) {
+      console.warn('[OSINTService] Annotation persistence not available');
+      return [];
+    }
+
+    try {
+      // Get all annotations from storage
+      const allAnnotations = this.annotationPersistence.getAll();
+      const investigationAnnotations = [];
+
+      for (const [annotationId, extension] of allAnnotations.entries()) {
+        if (
+          extension.caseId === caseId &&
+          extension.metadata?.type === 'osint_investigation'
+        ) {
+          investigationAnnotations.push({
+            annotationId,
+            ...extension,
+          });
+        }
+      }
+
+      return investigationAnnotations;
+    } catch (error) {
+      console.error(
+        '[OSINTService] Failed to get saved investigations for case:',
+        error,
+      );
+      return [];
+    }
+  }
+
+  /**
    * Clear all cached data
    */
   clearCache() {
@@ -1850,6 +2302,8 @@ export class OSINTService {
  * @property {{ nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }} [correlation] - The correlation graph the engine produced (text kind only): entities, scored edges with evidence, ranked pivots and case matches
  * @property {{ enabled: true, calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [freeSources] - Opt-in free-source findings (HIBP / Gravatar / RDAP ownership), each labelled by source, with the entity graph correlating them against the vertical findings; the local-model narrative rides `withAi` (free-source kinds only, when the opt-in switch is on)
  * @property {{ enabled: true, handleChecks?: object[], peopleSearch?: object, note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [scrapers] - Scoped opt-in scraper findings (Phase 2): handle-existence checks ("scraped, unverified") for username kinds and/or one people-search lookup for correlation kinds, with the entity graph correlating them and the local-model narrative riding `withAi` (scraper kinds only, when the opt-in switch is on)
+ * @property {Array<{ query: string, rationale: string, provenance: string }>} [suggestedDorks] - Pure-local dork suggestions for the investigated input (lead material, never proof); rendered as labelled findings rows whether or not the opt-in Custom Search adapter is on
+ * @property {{ enabled: true, dorks: object[], calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [customSearch] - Opt-in Google Custom Search dorking findings ("Google Custom Search — indexed public result"): the dork set, the capped Custom Search API calls, the entity graph correlating the indexed result links, and the local-model narrative riding `withAi` (when the opt-in switch is on; never google.com/search)
  * @property {string} timestamp - ISO timestamp of the investigation
  */
 

@@ -5591,5 +5591,12 @@
   "The number {number} is saved in {count} lookups for this case.": {
     "one": "Die Nummer {number} ist in {count} Suche in diesem Fall gespeichert.",
     "other": "Die Nummer {number} ist in {count} Suchen in diesem Fall gespeichert."
-  }
+  },
+  "Saved findings": "Gespeicherte Befunde",
+  "Entities": "Entitäten",
+  "Edges": "Kanten",
+  "Free-source findings": "Befunde aus kostenlosen Quellen",
+  "Scraper findings": "Scraper-Befunde",
+  "Free-source correlation": "Korrelation aus kostenlosen Quellen",
+  "Scraper correlation": "Scraper-Korrelation"
 }

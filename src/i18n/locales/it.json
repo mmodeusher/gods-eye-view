@@ -5778,5 +5778,12 @@
     "one": "Il numero {number} è salvato in {count} ricerca per questo caso.",
     "many": "Il numero {number} è salvato in {count} ricerche per questo caso.",
     "other": "Il numero {number} è salvato in {count} ricerche per questo caso."
-  }
+  },
+  "Saved findings": "Risultati salvati",
+  "Entities": "Entità",
+  "Edges": "Archi",
+  "Free-source findings": "Risultati da fonti gratuite",
+  "Scraper findings": "Risultati degli scraper",
+  "Free-source correlation": "Correlazione da fonti gratuite",
+  "Scraper correlation": "Correlazione degli scraper"
 }

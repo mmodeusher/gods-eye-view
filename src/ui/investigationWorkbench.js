@@ -31,6 +31,22 @@
 import { msg } from '../i18n/marker.js';
 import { detectInputKind } from '../investigation/osint/ai/osintAi.js';
 import { workbenchChatSystem } from '../investigation/osint/ai/prompts.js';
+import {
+  HIBP_SOURCE_LABEL,
+  GRAVATAR_EXISTS_LABEL,
+  GRAVATAR_LOOKUP_LABEL,
+  GRAVATAR_MISS_LABEL,
+  RDAP_SOURCE_LABEL,
+} from '../investigation/osint/freeSourceAdapter.js';
+import {
+  PEOPLE_SEARCH_ROW_LABEL,
+  SCRAPED_UNVERIFIED_LABEL,
+} from '../investigation/osint/scraperAdapter.js';
+import {
+  FREE_SOURCE_LIMITS_LABEL,
+  SCRAPER_SCOPE_LABEL,
+  SCRAPER_LIMITS_LABEL,
+} from '../investigation/osintService.js';
 
 /** How many investigation results the stream keeps, newest first. */
 const RESULT_LIMIT = 10;
@@ -103,6 +119,83 @@ function readNetworkStatus(service) {
 function mediaEntryName(input, result) {
   const name = typeof input?.name === 'string' ? input.name.trim() : '';
   return name || (typeof result?.input === 'string' ? result.input : null);
+}
+
+// The source-labelled finding rows the service produces (osintService.js
+// describeFindings + the adapters' exported labels). This owner sits in the
+// same boundary group as the service, so it may read the labels; the view
+// may not (docs/UI-OWNERSHIP.md). The owner groups the findings by the
+// layer that produced them and publishes the groups — the labels are the
+// single source of truth, imported rather than re-derived — so the
+// free-source and scraper rows read apart from the deterministic facts,
+// and the honest limits and scope rows stay visible inside their group.
+const FREE_SOURCE_FINDING_LABELS = new Set([
+  HIBP_SOURCE_LABEL,
+  GRAVATAR_EXISTS_LABEL,
+  GRAVATAR_LOOKUP_LABEL,
+  GRAVATAR_MISS_LABEL,
+  RDAP_SOURCE_LABEL,
+  FREE_SOURCE_LIMITS_LABEL,
+]);
+
+const SCRAPER_FINDING_LABELS = new Set([
+  PEOPLE_SEARCH_ROW_LABEL,
+  SCRAPER_SCOPE_LABEL,
+  SCRAPER_LIMITS_LABEL,
+]);
+
+/**
+ * The findings as the published groups carry them: the deterministic facts
+ * first (no heading — they are the vertical's own rows), then the opt-in
+ * free-source rows, then the scoped scraper rows, each under its heading
+ * stored as msg() English (the view words it with t() at render,
+ * docs/I18N.md). A row whose label belongs to a layer only leaves the core
+ * group when that layer actually ran — a result without free sources or
+ * scrapers renders every row as before. Only what the run actually
+ * produced is grouped; nothing is invented or re-worded here.
+ * @param {object|null} result - The facade's investigation result
+ * @returns {Array<{ origin: string|null, heading: string|null, findings: object[] }>}
+ */
+export function findingSectionsOf(result) {
+  const core = [];
+  const freeSource = [];
+  const scraper = [];
+  for (const finding of result?.findings ?? []) {
+    const label = typeof finding?.label === 'string' ? finding.label : '';
+    if (
+      result?.freeSources?.enabled === true &&
+      FREE_SOURCE_FINDING_LABELS.has(label)
+    ) {
+      freeSource.push(finding);
+    } else if (
+      result?.scrapers?.enabled === true &&
+      (SCRAPER_FINDING_LABELS.has(label) ||
+        label.endsWith(`— ${SCRAPED_UNVERIFIED_LABEL}`))
+    ) {
+      scraper.push(finding);
+    } else {
+      core.push(finding);
+    }
+  }
+  const sections = [];
+  if (core.length) {
+    sections.push({ origin: null, heading: null, findings: core });
+  }
+  if (freeSource.length) {
+    sections.push({
+      origin: 'free-source',
+      heading: msg('Free-source findings'),
+      findings: freeSource,
+    });
+  }
+  if (scraper.length) {
+    sections.push({
+      origin: 'scraper',
+      heading: msg('Scraper findings'),
+      findings: scraper,
+    });
+  }
+  return sections;
 }
 
 export class InvestigationWorkbench {
@@ -242,6 +335,11 @@ export class InvestigationWorkbench {
         kind: result?.kind ?? null,
         at: new Date().toISOString(),
         result: result ?? null,
+        // The findings grouped by the layer that produced them (this owner
+        // reads the service's source labels; the view may not), published
+        // so the view renders source-labelled rows apart from the
+        // deterministic facts without importing the service itself.
+        findingGroups: result ? findingSectionsOf(result) : [],
       };
       this._state.results = [entry, ...this._state.results].slice(
         0,

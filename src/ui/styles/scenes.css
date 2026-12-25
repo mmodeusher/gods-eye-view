@@ -223,6 +223,102 @@
   border-color: rgba(0, 212, 255, 0.35);
 }
 
+/* The case's saved investigation findings re-displayed under a selected
+   case (caseManagementPresentation.js): source-labelled rows, the honest
+   limits rows and the correlation counts, on the kit's surfaces and the
+   foundation tokens — no ad-hoc colours. */
+#case-management-panel .case-saved-findings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+#case-management-panel .case-saved-findings__heading {
+  color: var(--text-secondary);
+  font-size: 10px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+#case-management-panel .case-saved-finding {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+#case-management-panel .case-saved-finding__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+#case-management-panel .case-saved-finding__input {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#case-management-panel .case-saved-finding__time {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+#case-management-panel .case-saved-finding__row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+#case-management-panel .case-saved-finding__label {
+  flex: 0 0 auto;
+  max-width: 45%;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+#case-management-panel .case-saved-finding__value {
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+#case-management-panel .case-saved-finding__correlation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+#case-management-panel .case-saved-finding__correlation-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+#case-management-panel .case-saved-finding__count {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
 .scene-panel-inner {
   position: relative;
   background: var(--glass-bg);
