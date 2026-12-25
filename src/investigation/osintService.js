@@ -36,6 +36,15 @@ import {
   GRAVATAR_MISS_LABEL,
   RDAP_SOURCE_LABEL,
 } from './osint/freeSourceAdapter.js';
+import {
+  attachScraperFindings,
+  HANDLE_EXISTENCE_PLATFORMS,
+  UNSUPPORTED_HANDLE_PLATFORMS,
+  PEOPLE_SEARCH_AGGREGATORS,
+  PEOPLE_SEARCH_ROW_LABEL,
+  SCRAPED_UNVERIFIED_LABEL,
+} from './osint/scraperAdapter.js';
+import { HANDLE_PLATFORMS } from './osint/data/handlePlatforms.js';
 
 /**
  * Flatten a successful lookup result into the findings the workbench
@@ -207,12 +216,129 @@ function describeFindings(kind, lookup) {
     push(
       'Free-source limits',
       'Phone-number-to-owner-name and social-account-existence are NOT ' +
-        'reliably achievable from free sources (they need paid CNAM or ' +
-        'scraping — out of free-source scope). Every finding above is ' +
+        'reliably achievable from free sources (they need paid CNAM, or ' +
+        'the separate opt-in scraper layer below — which is labelled ' +
+        '"scraped, unverified" and is never proof). Every finding above is ' +
         'labelled by source and is lead material, never proof.',
     );
   }
+
+  // Scoped opt-in scraper findings (Phase 2) are labelled "scraped,
+  // unverified" and kept visibly apart from the deterministic facts above.
+  // They render only when the scraper layer actually ran; the scope and
+  // limits rows state plainly what was and was not checked and the
+  // ToS/legal/privacy/fragility reality behind it.
+  const scrapers = lookup.scrapers;
+  if (scrapers?.enabled === true) {
+    for (const check of scrapers.handleChecks ?? []) {
+      const finding = describeHandleExistenceCheck(check);
+      if (finding) push(finding.label, finding.value);
+    }
+    if (scrapers.peopleSearch) {
+      const finding = describePeopleSearchCall(scrapers.peopleSearch);
+      if (finding) push(finding.label, finding.value);
+    }
+    push(
+      'Scraper scope',
+      `${HANDLE_EXISTENCE_PLATFORMS.length} of ${HANDLE_PLATFORMS.length} ` +
+        `bundled platforms have a verified existence signal and were ` +
+        `checked; ${UNSUPPORTED_HANDLE_PLATFORMS.length} were probed and ` +
+        'rejected (anti-bot/login-wall/soft-200 — no honest signal); the ' +
+        'rest were not probed and are never queried. See ' +
+        'osint/scraperAdapter.js for the verified table.',
+    );
+    push(
+      'Scraper limits',
+      "Requesting these pages can violate the platforms' Terms of Service; " +
+        'people-search aggregators add legal and privacy weight (their data ' +
+        'is third-party-sourced and frequently inaccurate). These scrapers ' +
+        'are fragile: anti-bot walls and site changes break them at any ' +
+        'time. A 200 is NOT proof an account exists and a 404 is NOT proof ' +
+        'it does not. Every finding above is lead material, never proof; ' +
+        'nothing here bypasses auth or paywalls or harvests in bulk.',
+    );
+  }
   return findings;
+}
+
+/**
+ * One labelled finding row for a handle-existence check, or null when the
+ * check is unrecognizable. Never embellished: a soft-200 reports what the
+ * page said with the honesty caveat; a 404 reports the miss with its
+ * caveat; a blocked or offline call reports its own note. Nothing is
+ * invented — no "account confirmed", no "identity confirmed", ever.
+ * @param {Object} check - Normalised handle-existence call result
+ * @returns {{ label: string, value: unknown } | null}
+ */
+function describeHandleExistenceCheck(check) {
+  if (!check || typeof check !== 'object') return null;
+  const name = check.name || check.platform || 'Platform';
+  const label = `${name} — ${SCRAPED_UNVERIFIED_LABEL}`;
+  if (check.notQueried === true) {
+    return { label, value: check.note || check.error || 'not queried' };
+  }
+  if (check.ok !== true) {
+    return {
+      label,
+      value: check.note || check.error || 'lookup failed',
+    };
+  }
+  if (check.data?.served === false) {
+    return {
+      label,
+      value:
+        check.data.caveat ||
+        'No page served — NOT proof no account exists. Scraped, unverified.',
+    };
+  }
+  if (check.data?.served === true) {
+    return {
+      label,
+      value:
+        check.data.caveat ||
+        'A page was served — NOT proof an account exists. Scraped, ' +
+          'unverified.',
+    };
+  }
+  return { label, value: 'No reading recorded — nothing fabricated.' };
+}
+
+/**
+ * One labelled finding row for a people-search call, or null when the call
+ * is unrecognizable. Never embellished: a blocked call reports its own
+ * note; a hit reports exactly the page-level facts the aggregator returned,
+ * source-labelled. Nothing is invented — a name the source did not echo is
+ * never rendered.
+ * @param {Object} call - Normalised people-search call result
+ * @returns {{ label: string, value: unknown } | null}
+ */
+function describePeopleSearchCall(call) {
+  if (!call || typeof call !== 'object') return null;
+  const label = PEOPLE_SEARCH_ROW_LABEL;
+  if (call.notQueried === true) {
+    return { label, value: call.note || call.error || 'not queried' };
+  }
+  if (call.ok !== true) {
+    return {
+      label,
+      value: call.note || call.error || 'lookup failed',
+    };
+  }
+  const bits = [];
+  if (call.data?.queryEcho) bits.push(`echoed name "${call.data.queryEcho}"`);
+  if (call.data?.matchCount != null) {
+    bits.push(`${call.data.matchCount} match(es) reported`);
+  }
+  if (Array.isArray(call.data?.schemaTypes) && call.data.schemaTypes.length) {
+    bits.push(`schema types: ${call.data.schemaTypes.join(', ')}`);
+  }
+  return {
+    label,
+    value: bits.length
+      ? `${bits.join('; ')}. ${call.data?.caveat || ''}`.trim()
+      : 'The aggregator served a page — page-level facts only. Scraped, ' +
+        'unverified.',
+  };
 }
 
 /**
@@ -347,6 +473,26 @@ export const NETWORK_CONFIG_STORAGE_KEY = 'gev_osint_network';
 export const FREE_SOURCES_CONFIG_STORAGE_KEY = 'gev_osint_free_sources';
 
 /**
+ * localStorage key holding the opt-in scraper configuration
+ * (`{ enabled }`). The scoped opt-in scrapers (handle-existence checks over
+ * the platforms with a verified existence signal + one people-search
+ * lookup) are OFF by default — Phase 2 of the free-source build — and only
+ * an explicit `{ enabled: true }` persisted here turns them on. The design
+ * decision (a single switch for both scraper families, mirroring
+ * {@link configureFreeSources} rather than per-platform toggles) and the
+ * ToS/legal/privacy/fragility reality are documented in
+ * `osint/scraperAdapter.js`.
+ */
+export const SCRAPERS_CONFIG_STORAGE_KEY = 'gev_osint_scrapers';
+
+/**
+ * The resolver handlers the scoped opt-in scrapers may enrich: username
+ * (handle-existence checks) and correlation (one people-search lookup for
+ * the first name-like token, never bulk).
+ */
+const SCRAPER_HANDLERS = Object.freeze(new Set(['username', 'correlation']));
+
+/**
  * The resolver handlers the free-source adapters may enrich: email (HIBP +
  * Gravatar), phone (HIBP), domain/IP (RDAP ownership, reused adapter).
  */
@@ -413,6 +559,24 @@ function readFreeSourcesConfig() {
       config.hibpApiKey = parsed.hibpApiKey.trim();
     }
     return config;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the persisted opt-in scraper configuration, or null when absent/
+ * unreadable. Absent means OFF: the default is honest by construction — no
+ * scraper call is ever made until the user opts in.
+ * @returns {{ enabled: boolean } | null}
+ */
+function readScrapersConfig() {
+  try {
+    const saved = localStorage.getItem(SCRAPERS_CONFIG_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return { enabled: parsed.enabled === true };
   } catch {
     return null;
   }
@@ -558,6 +722,13 @@ export class OSINTService {
     // calls; absent storage means disabled. The HIBP API key is an opt-in,
     // user-supplied setting kept here and never surfaced by the status.
     this._freeSourcesConfig = readFreeSourcesConfig() || { enabled: false };
+
+    // Scoped opt-in scrapers (Phase 2 of the free-source build): OFF by
+    // construction. The persisted choice decides whether the username/
+    // correlation verticals may make handle-existence and people-search
+    // calls; absent storage means disabled. A single switch covers both
+    // scraper families (documented in osint/scraperAdapter.js).
+    this._scrapersConfig = readScrapersConfig() || { enabled: false };
 
     // Lookup statistics
     this._stats = {
@@ -748,6 +919,51 @@ export class OSINTService {
       enabled: this._freeSourcesConfig.enabled === true,
       hibpKeyConfigured: Boolean(this._freeSourcesConfig.hibpApiKey),
     };
+  }
+
+  /**
+   * Turn the scoped opt-in scrapers on or off, persisting the choice in
+   * `gev_osint_scrapers`. Mirrors {@link configureFreeSources}'s shape: the
+   * next username/correlation lookup builds its scraper calls from this
+   * state, and every scraper result is labelled "scraped, unverified". OFF
+   * is the default and the honest resting state — nothing phones home
+   * unless this says so.
+   *
+   * Design decision (documented in `osint/scraperAdapter.js`): a single
+   * switch covers BOTH scraper families (handle-existence checks and
+   * people-search lookups) rather than per-platform toggles — the
+   * ToS/legal/privacy/fragility caveat is the same for both, and per-
+   * platform toggles would multiply the config surface without making the
+   * honesty any clearer.
+   *
+   * @param {Object} [config]
+   * @param {boolean} [config.enabled=false] - Allow scoped scraper lookups
+   * @returns {{ enabled: boolean }} The configuration in use
+   */
+  configureScrapers(config = {}) {
+    this._scrapersConfig = { enabled: config.enabled === true };
+    try {
+      localStorage.setItem(
+        SCRAPERS_CONFIG_STORAGE_KEY,
+        JSON.stringify(this._scrapersConfig),
+      );
+    } catch (error) {
+      console.warn(
+        '[OSINTService] Failed to persist scraper configuration:',
+        error,
+      );
+    }
+    return this.getScrapersStatus();
+  }
+
+  /**
+   * The opt-in scraper configuration in use (a copy; mutating it changes
+   * nothing). `enabled: false` means the username/correlation verticals are
+   * purely local.
+   * @returns {{ enabled: boolean }}
+   */
+  getScrapersStatus() {
+    return { enabled: this._scrapersConfig.enabled === true };
   }
 
   /**
@@ -972,6 +1188,20 @@ export class OSINTService {
       };
     }
 
+    // The opt-in scraper switch gates the scoped handle-existence and
+    // people-search calls the username/correlation verticals may make.
+    // Absent storage means disabled, so context.scrapers is only ever set
+    // when the user opted in; the same injected transport serves it.
+    if (
+      this._scrapersConfig.enabled === true &&
+      SCRAPER_HANDLERS.has(handler)
+    ) {
+      context.scrapers = {
+        enabled: true,
+        ...(this._aiFetchImpl ? { fetchImpl: this._aiFetchImpl } : {}),
+      };
+    }
+
     // The correlation vertical reads the cases' stored annotations through
     // the injected backends (the Phase-3 discipline) — but only when a
     // case is named and the backends exist. Without them the engine's case
@@ -1084,6 +1314,65 @@ export class OSINTService {
           ...(options.signal ? { signal: options.signal } : {}),
         });
         investigation.freeSources.narrative = {
+          ai: narrative.ai,
+          text: narrative.text,
+        };
+      }
+    }
+
+    // Scoped opt-in scraper findings ride the result, labelled "scraped,
+    // unverified", and the existing entity engine correlates them against
+    // the vertical findings (Phase 2 of the free-source build): the entity
+    // graph's additive scraper branch extracts the name a people-search
+    // aggregator echoed back, so it co-occurs (never proves) with the
+    // names in the vertical and case findings. The graph is deterministic
+    // and local, so it is always built when the scrapers ran; the local-
+    // model narration rides `withAi` like every other AI attachment
+    // (heretic-policy-respecting via the AI client). Additive: a result
+    // without scrapers simply omits the field.
+    if (
+      lookup.success === true &&
+      lookup.scrapers?.enabled === true &&
+      (Array.isArray(lookup.scrapers.handleChecks) ||
+        lookup.scrapers.peopleSearch)
+    ) {
+      const scraperCalls = [
+        ...(Array.isArray(lookup.scrapers.handleChecks)
+          ? lookup.scrapers.handleChecks
+          : []),
+        ...(lookup.scrapers.peopleSearch ? [lookup.scrapers.peopleSearch] : []),
+      ];
+      const scraperResult = {
+        type: 'scraper',
+        input: value,
+        sourceId: 'scraper',
+        calls: scraperCalls,
+        timestamp: lookup.timestamp || new Date().toISOString(),
+      };
+      const graph = this.buildEntityGraph([lookup, scraperResult], {
+        ...(typeof options.caseId === 'string' && options.caseId.trim()
+          ? { caseId: options.caseId.trim() }
+          : {}),
+      });
+      investigation.scrapers = {
+        ...lookup.scrapers,
+        correlation: {
+          nodes: graph.nodes,
+          edges: graph.edges,
+          pivots: graph.pivots,
+          caseMatches: graph.caseMatches,
+        },
+      };
+      if (options.withAi === true) {
+        const narrative = await this.correlateEntities({
+          entities: graph.nodes,
+          connections: graph.edges,
+          ...(options.timeoutMs != null
+            ? { timeoutMs: options.timeoutMs }
+            : {}),
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
+        investigation.scrapers.narrative = {
           ai: narrative.ai,
           text: narrative.text,
         };
@@ -1560,6 +1849,7 @@ export class OSINTService {
  * @property {Array<{ id: string, name: string, url: string, plausible: boolean }>} [platforms] - The bundled platform templates (username kind only): display-only URL hints, never checked
  * @property {{ nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }} [correlation] - The correlation graph the engine produced (text kind only): entities, scored edges with evidence, ranked pivots and case matches
  * @property {{ enabled: true, calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [freeSources] - Opt-in free-source findings (HIBP / Gravatar / RDAP ownership), each labelled by source, with the entity graph correlating them against the vertical findings; the local-model narrative rides `withAi` (free-source kinds only, when the opt-in switch is on)
+ * @property {{ enabled: true, handleChecks?: object[], peopleSearch?: object, note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [scrapers] - Scoped opt-in scraper findings (Phase 2): handle-existence checks ("scraped, unverified") for username kinds and/or one people-search lookup for correlation kinds, with the entity graph correlating them and the local-model narrative riding `withAi` (scraper kinds only, when the opt-in switch is on)
  * @property {string} timestamp - ISO timestamp of the investigation
  */
 

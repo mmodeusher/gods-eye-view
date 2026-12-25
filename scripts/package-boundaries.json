@@ -7171,6 +7171,7 @@
       "src/investigation/osintCache.js",
       "src/investigation/osintResolver.js",
       "src/investigation/osintService.js",
+      "src/investigation/osint/scraperAdapter.js",
       "src/investigation/types.js",
       "src/ui/annotationMetadataPanel.js",
       "src/ui/caseManagementPanel.js",

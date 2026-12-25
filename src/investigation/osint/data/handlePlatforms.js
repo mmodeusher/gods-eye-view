@@ -4,8 +4,12 @@
  *
  * A short, factual table of platform names and their public profile-URL
  * conventions. The username vertical uses it to build DISPLAY-ONLY URL
- * templates ("check manually at …") — the app never requests any of these
- * URLs and never claims whether an account exists.
+ * templates ("check manually at …") — this vertical never requests any of
+ * these URLs and never claims whether an account exists. (Phase 2 of the
+ * free-source build added a separate, scoped, opt-in scraper layer —
+ * `osint/scraperAdapter.js` — that fetches a verified subset of these URLs
+ * only when the user opts in; its findings are labelled "scraped,
+ * unverified".)
  *
  * Fields per entry:
  * - `id`, `name` — platform identity.

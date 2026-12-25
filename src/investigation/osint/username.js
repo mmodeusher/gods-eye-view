@@ -4,8 +4,12 @@
  * Phase 4 of the OSINT buildout plan (plans/osint-ai-buildout.md §3.3c)
  * replaces the Phase 2 stub with the real module: handle normalization plus
  * a bundled platform table (`osint/data/handlePlatforms.js`) whose URL
- * templates are DISPLAY-ONLY hints — "check manually at …". The app never
- * requests any of these URLs and never claims whether an account exists.
+ * templates are DISPLAY-ONLY hints — "check manually at …". This vertical
+ * never requests any of these URLs and never claims whether an account
+ * exists. (Phase 2 of the free-source build added a SEPARATE, scoped,
+ * opt-in scraper layer — `osint/scraperAdapter.js`, off by default — that
+ * may check a verified subset of these URLs when the user opts in; its
+ * findings are labelled "scraped, unverified" and are never proof.)
  *
  * Honesty rules this module holds itself to:
  * - Every platform template is unverified by construction; the result says
@@ -25,9 +29,12 @@ import { HANDLE_PLATFORMS } from './data/handlePlatforms.js';
 
 /** The honest scope note every successful result carries. */
 const NOTE =
-  'Bundled platform templates are unverified — check manually. The app ' +
-  'never requests these URLs or claims whether an account exists; the ' +
-  'same handle across several platforms is a lead, not a finding.';
+  'Bundled platform templates are unverified — check manually. This ' +
+  'vertical never requests these URLs or claims whether an account ' +
+  'exists; a separate, opt-in scraper layer (osint/scraperAdapter.js, off ' +
+  'by default) may check a scoped subset of them when the user opts in, ' +
+  'and every such finding is labelled "scraped, unverified". The same ' +
+  'handle across several platforms is a lead, not a finding.';
 
 /**
  * Whether a handle satisfies a platform's published length/charset rules.
@@ -129,7 +136,7 @@ export function resolveUsernameOSINT(handle) {
     platformCount: platforms.length,
     plausibleCount,
     nextSteps: [
-      'Open the plausible template URLs in a browser to check for an account — the app never performs these checks',
+      'Open the plausible template URLs in a browser to check for an account — this vertical never performs these checks; the opt-in scraper layer may check a scoped subset, labelled "scraped, unverified"',
       'Treat a same-handle match across platforms as a lead for the correlation vertical, not as one identity',
     ],
     note: NOTE,
