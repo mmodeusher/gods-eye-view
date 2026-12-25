@@ -29,6 +29,8 @@ export class CaseManagementPresentation {
     this._chrome = panelChrome || null;
     /** @type {string | null} — Tracks the caseId for the in-flight async fetch, preventing stale results from overwriting newer displays */
     this._pendingCaseId = null;
+    /** @type {Function | null} — The case:selected handler, removed on destroy */
+    this._onCaseSelectedEvent = null;
     this._unsubscribe = manager.subscribe((state) => {
       this.requestRender('case-management-updated');
       this.refresh();
@@ -61,14 +63,15 @@ export class CaseManagementPresentation {
       this.panel.mount(el);
       this._chrome?.refresh();
 
-      // Listen for case selection events to show details
-      window.addEventListener(
-        'case:selected',
-        (event) => {
-          this._showCaseDetails(event.detail);
-        },
-        { passive: true },
-      );
+      // Listen for case selection events to show details. The handler is
+      // kept so destroy() can remove it: a listener that outlives the
+      // presentation would redraw a discarded panel on every selection.
+      this._onCaseSelectedEvent = (event) => {
+        this._showCaseDetails(event.detail);
+      };
+      window.addEventListener('case:selected', this._onCaseSelectedEvent, {
+        passive: true,
+      });
     }
   }
 
@@ -110,10 +113,15 @@ export class CaseManagementPresentation {
       resultsContainer.style.backgroundColor = '#0a1a20';
       resultsContainer.style.display = 'none'; // Initially hidden
 
-      // Insert it after the phone OSINT input section but before the case list
+      // Insert it after the phone OSINT input section but before the case
+      // list. The reference node must be a child of the node it is inserted
+      // into: the phone section lives inside the panel's content wrapper, so
+      // the container goes in beside it there — inserting it into the panel
+      // root against that sibling throws and the results never appear.
       const phoneSection = panel.querySelector('.phone-osint-section');
-      if (phoneSection && phoneSection.nextSibling) {
-        panel.insertBefore(resultsContainer, phoneSection.nextSibling);
+      const sectionParent = phoneSection?.parentNode;
+      if (sectionParent) {
+        sectionParent.insertBefore(resultsContainer, phoneSection.nextSibling);
       } else {
         // If we can't find the right position, append to panel
         panel.appendChild(resultsContainer);
@@ -201,10 +209,11 @@ export class CaseManagementPresentation {
               resultDiv.appendChild(geoSpan);
             }
 
-            // Carrier info
-            if (carrier && carrier.carrier) {
+            // Carrier info — the stored carrier is the lookup's estimate
+            // ({ type, note }), so its type is the field that exists.
+            if (carrier?.type) {
               const carrierSpan = document.createElement('div');
-              carrierSpan.innerHTML = `<strong>${t('Carrier:')}</strong> ${carrier.carrier}`;
+              carrierSpan.innerHTML = `<strong>${t('Carrier:')}</strong> ${carrier.type}`;
               resultDiv.appendChild(carrierSpan);
             }
 
@@ -255,5 +264,9 @@ export class CaseManagementPresentation {
     this._panel = null;
     this._unsubscribe?.();
     this._unsubscribe = null;
+    if (this._onCaseSelectedEvent) {
+      window.removeEventListener('case:selected', this._onCaseSelectedEvent);
+      this._onCaseSelectedEvent = null;
+    }
   }
 }

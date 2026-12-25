@@ -5585,5 +5585,11 @@
   "This browser's speech-recognition service is unavailable. Typed commands still work.": "Taligenkänningstjänsten i den här webbläsaren är inte tillgänglig. Skrivna komandon fungerar fortfarande.",
   "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "Läser in den lokala talmodellen. Första gången laddas ned den; efter det är den sparad på den här enheten.",
   "The local speech model could not load. Trying the browser speech recognition instead.": "Den lokala talmodellen kunde inte läsas in. Försöker med webbläsarens taligenkänning istället.",
-  "The local speech model stopped listening. Typed commands still work.": "Den lokala talmodellen slutade lyssna. Skrivna komandon fungerar fortfarande."
+  "The local speech model stopped listening. Typed commands still work.": "Den lokala talmodellen slutade lyssna. Skrivna komandon fungerar fortfarande.",
+  "Correlate case data": "Korrelera falldata",
+  "No correlated entities in this case yet.": "Det finns inga korrelerade entiter i det här fallet än.",
+  "The number {number} is saved in {count} lookups for this case.": {
+    "one": "Numret {number} är sparat i {count} sökning i det här fallet.",
+    "other": "Numret {number} är sparat i {count} sökningar i det här fallet."
+  }
 }

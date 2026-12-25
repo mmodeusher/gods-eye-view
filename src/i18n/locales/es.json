@@ -5771,5 +5771,12 @@
   "This browser's speech-recognition service is unavailable. Typed commands still work.": "El servicio de reconocimiento de voz de este navegador no está disponible. Los comandos escritos siguen funcionando.",
   "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "Cargando el modelo de voz local. La primera vez se descarga; después queda guardado en este dispositivo.",
   "The local speech model could not load. Trying the browser speech recognition instead.": "No se pudo cargar el modelo de voz local. Probando el reconocimiento de voz del navegador en su lugar.",
-  "The local speech model stopped listening. Typed commands still work.": "El modelo de voz local dejó de escuchar. Los comandos escritos siguen funcionando."
+  "The local speech model stopped listening. Typed commands still work.": "El modelo de voz local dejó de escuchar. Los comandos escritos siguen funcionando.",
+  "Correlate case data": "Correlacionar datos del caso",
+  "No correlated entities in this case yet.": "Aún no hay entidades correlacionadas en este caso.",
+  "The number {number} is saved in {count} lookups for this case.": {
+    "one": "El número {number} está guardado en {count} búsqueda para este caso.",
+    "many": "El número {number} está guardado en {count} búsquedas para este caso.",
+    "other": "El número {number} está guardado en {count} búsquedas para este caso."
+  }
 }

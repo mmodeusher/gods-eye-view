@@ -1,5 +1,6 @@
 import { Fragment, h, render } from 'vue';
-import { t } from '../i18n/index.js';
+import { formatNumber, t, tn } from '../i18n/index.js';
+import { normalizePhoneNumberForMatch } from '../investigation/osint/phone.js';
 import UiButton from './kit/UiButton.vue';
 import UiChip from './kit/UiChip.vue';
 import UiDialog from './kit/UiDialog.vue';
@@ -34,6 +35,10 @@ export class CaseManagementPanel {
     // section hint; a case switch drops the outcome, so the line never shows
     // another case's result.
     this._phoneStatusIsResult = false;
+    // Bumped on every case selection: a saved-hits read that lands after a
+    // newer selection is stale and is dropped, never drawn over the newer
+    // case's section.
+    this._restoreToken = 0;
     // The active case the list last drew, to notice a switch.
     this._renderedActiveCaseId = null;
     // The open kit dialog, or null: { mode: 'create' } names a new case,
@@ -467,19 +472,10 @@ export class CaseManagementPanel {
         // The AI section summarizes this result (or the case's stored hits);
         // it is keyed by the case that ran the lookup.
         this._lastPhoneResultByCase.set(activeCaseId, result);
-        let statusMsg = `Found: ${result.parsed?.national || phoneNumber}`;
-
-        if (result.geolocation) {
-          statusMsg += ` — ${result.geolocation.city}, ${result.geolocation.state}`;
-        }
-
-        if (result.tollFree) {
-          statusMsg += ' (Toll-Free)';
-        } else if (result.premiumRate) {
-          statusMsg += ' (Premium Rate)';
-        }
-
-        this._phoneStatus.textContent = statusMsg;
+        this._phoneStatus.textContent = this._phoneResultStatusText(
+          result,
+          phoneNumber,
+        );
         this._phoneStatus.style.color = '#4ade80';
 
         // Emit event for DETAILS panel to refresh OSINT data
@@ -506,6 +502,34 @@ export class CaseManagementPanel {
       this._lookupBtn.textContent = t('Lookup');
       this._lookupBtn.disabled = false;
     }
+  }
+
+  /**
+   * The phone section's outcome line for one lookup result: the number as
+   * parsed, its area-code location, and its routing class. The same line
+   * serves a fresh lookup and a case's restored saved hit, so re-selecting
+   * a case shows exactly what the lookup showed.
+   * @param {object} result - The lookup result (or a saved hit with the
+   *   same fields)
+   * @param {string} rawNumber - The number as entered, when the result
+   *   carries no parsed national spelling
+   * @returns {string}
+   * @private
+   */
+  _phoneResultStatusText(result, rawNumber) {
+    let statusMsg = `Found: ${result.parsed?.national || rawNumber}`;
+
+    if (result.geolocation) {
+      statusMsg += ` — ${result.geolocation.city}, ${result.geolocation.state}`;
+    }
+
+    if (result.tollFree) {
+      statusMsg += ' (Toll-Free)';
+    } else if (result.premiumRate) {
+      statusMsg += ' (Premium Rate)';
+    }
+
+    return statusMsg;
   }
 
   /**
@@ -562,6 +586,17 @@ export class CaseManagementPanel {
           },
           () => t('Suggest leads'),
         ),
+        h(
+          UiButton,
+          {
+            class: 'case-ai-correlate-btn',
+            variant: 'action',
+            size: 'compact',
+            label: t('Correlate case data'),
+            onClick: () => this._handleCorrelate(),
+          },
+          () => t('Correlate case data'),
+        ),
       ],
     };
     render(h(AiActions), row);
@@ -572,6 +607,9 @@ export class CaseManagementPanel {
     status.style.color = '#8ab4c0';
     status.style.marginTop = '6px';
     status.style.minHeight = '16px';
+    // Correlations render one sentence per line; pre-line keeps the breaks
+    // without touching the single-line messages this area also carries.
+    status.style.whiteSpace = 'pre-line';
 
     const leads = document.createElement('div');
     leads.className = 'case-ai-leads';
@@ -583,6 +621,7 @@ export class CaseManagementPanel {
     section.append(title, row, status, leads);
     this._aiSummarizeBtn = row.querySelector('.case-ai-summarize-btn');
     this._aiLeadsBtn = row.querySelector('.case-ai-leads-btn');
+    this._aiCorrelateBtn = row.querySelector('.case-ai-correlate-btn');
     this._aiStatus = status;
     this._aiLeads = leads;
     return section;
@@ -704,13 +743,116 @@ export class CaseManagementPanel {
   }
 
   /**
-   * Disable both AI buttons while a task runs.
+   * Correlate the active case's saved OSINT data. The correlations come
+   * only from the case's stored annotations — the same number appearing
+   * across them — and never from anything the stored results do not
+   * contain: a case with nothing to correlate is told so plainly.
+   * @private
+   */
+  async _handleCorrelate() {
+    if (!this.osintService) {
+      this._aiStatus.textContent = t('OSINT service not available.');
+      return;
+    }
+    const caseId = this.caseManager.getActiveCaseId();
+    if (!caseId) {
+      this._aiStatus.textContent = t('Please create or select a case first.');
+      return;
+    }
+    this._setAiBusy(true);
+    this._aiStatus.textContent = t('Working…');
+    try {
+      const annotations = await this.osintService.getPhoneOSINTForCase(caseId);
+      if (!annotations?.length) {
+        // The same honest empty the summarize and leads actions give.
+        this._aiStatus.textContent = t('No OSINT hits for this case yet.');
+        return;
+      }
+      this._renderCorrelations(this._caseCorrelations(annotations));
+    } catch (error) {
+      this._aiStatus.textContent = t('Error: {message}', {
+        message: error.message || 'Lookup failed',
+      });
+    } finally {
+      this._setAiBusy(false);
+    }
+  }
+
+  /**
+   * The correlations that genuinely exist in a case's saved phone
+   * annotations: a number stored more than once (across spellings of the
+   * same number, which the matcher normalizes). Pure and deterministic —
+   * it reads only the stored annotations and reports only what they
+   * contain, so no name, person or account can ever be invented here.
+   * @param {object[]} annotations - The case's phone OSINT annotations
+   * @returns {Array<{ type: 'repeated_number', phoneNumber: string, count: number }>}
+   * @private
+   */
+  _caseCorrelations(annotations) {
+    /** @type {Map<string, { count: number, phoneNumber: string }>} */
+    const byNumber = new Map();
+    for (const annotation of Array.isArray(annotations) ? annotations : []) {
+      const phoneNumber = annotation?.metadata?.phoneNumber;
+      if (!phoneNumber) continue;
+      const key = normalizePhoneNumberForMatch(phoneNumber);
+      if (!key) continue;
+      const entry = byNumber.get(key) ?? { count: 0, phoneNumber };
+      entry.count += 1;
+      // The newest stored spelling is the one shown.
+      entry.phoneNumber = phoneNumber;
+      byNumber.set(key, entry);
+    }
+    const correlations = [];
+    for (const entry of byNumber.values()) {
+      if (entry.count > 1) {
+        correlations.push({
+          type: 'repeated_number',
+          phoneNumber: entry.phoneNumber,
+          count: entry.count,
+        });
+      }
+    }
+    return correlations;
+  }
+
+  /**
+   * Draw the case's correlations into the AI status area, one honest
+   * sentence per line; with nothing to correlate, say so plainly rather
+   * than fill the area with anything.
+   * @param {Array<{ type: string, phoneNumber: string, count: number }>} correlations
+   * @private
+   */
+  _renderCorrelations(correlations) {
+    if (!correlations.length) {
+      this._aiStatus.textContent = t(
+        'No correlated entities in this case yet.',
+      );
+      return;
+    }
+    this._aiStatus.textContent = correlations
+      .map((correlation) =>
+        tn(
+          correlation.count,
+          'The number {number} is saved in {count} lookup for this case.',
+          'The number {number} is saved in {count} lookups for this case.',
+          {
+            number: correlation.phoneNumber,
+            count: formatNumber(correlation.count),
+          },
+        ),
+      )
+      .join('\n');
+  }
+
+  /**
+   * Disable the AI buttons while a task runs.
    * @param {boolean} busy
    * @private
    */
   _setAiBusy(busy) {
     if (this._aiSummarizeBtn) this._aiSummarizeBtn.disabled = busy;
     if (this._aiLeadsBtn) this._aiLeadsBtn.disabled = busy;
+    if (this._aiCorrelateBtn) this._aiCorrelateBtn.disabled = busy;
   }
 
   mount(container) {
@@ -736,6 +878,17 @@ export class CaseManagementPanel {
     if (activeCaseId !== this._renderedActiveCaseId) {
       this._renderedActiveCaseId = activeCaseId;
       this._phoneStatusIsResult = false;
+      // The AI lines belong to the case that ran them: a switch drops them
+      // the same way it drops the phone status, so one case's answer never
+      // shows under another case's name.
+      this._aiStatus.textContent = '';
+      this._aiLeads.innerHTML = '';
+      // The input holds the previous case's number until this case's own
+      // saved hits are read back and repopulated.
+      if (this._phoneInput) this._phoneInput.value = '';
+      this._populatePhoneNumber(
+        cases.find((c) => c.id === activeCaseId) ?? null,
+      );
     }
     this._refreshPhoneHint(cases, activeCaseId);
 
@@ -863,14 +1016,74 @@ export class CaseManagementPanel {
   }
 
   /**
-   * Populate phone number input field when a case is selected.
-   * Currently clears the input; future work can extract phone numbers from annotations.
-   * @param {Object} caseData - The selected case data
+   * Populate the phone section for a selected case: repopulate the input
+   * and the outcome line from the case's own saved phone lookup — this
+   * session's hit when one ran, else the case's newest stored annotation —
+   * so selecting a case shows its data again instead of clearing it. A case
+   * with no saved hits gets the section's generic hint and an empty input,
+   * so a previous case's number is never left standing.
+   * @param {import('../../investigation/caseManager.js').Case | null} caseData
+   *   - The selected case, or null when no case is selected
+   * @private
    */
   _populatePhoneNumber(caseData) {
-    if (this._phoneInput && caseData) {
-      this._phoneInput.value = '';
+    const caseId = caseData?.id ?? null;
+    // Any read still in flight belongs to an earlier selection now.
+    const token = ++this._restoreToken;
+    if (!caseId || !this.osintService) {
+      if (this._phoneInput) this._phoneInput.value = '';
+      return;
     }
+
+    // This session's hit restores synchronously — the same object the
+    // lookup drew, so the line reads exactly as it did.
+    const session = this._lastPhoneResultByCase.get(caseId);
+    if (session) {
+      this._applyCasePhoneHit(session);
+      return;
+    }
+
+    // Otherwise read the case's stored annotations back. A read that lands
+    // after a newer selection is stale and is dropped, never drawn.
+    this.osintService
+      .getPhoneOSINTForCase(caseId)
+      .then((annotations) => {
+        if (token !== this._restoreToken) return;
+        if (this.caseManager.getActiveCaseId() !== caseId) return;
+        const latest = annotations?.[annotations.length - 1];
+        const metadata = latest?.metadata;
+        if (!metadata) return; // no saved hits: the hint line stands
+        this._applyCasePhoneHit({
+          phoneNumber: metadata.phoneNumber,
+          parsed: metadata.parsed,
+          geolocation: metadata.geolocation,
+          carrier: metadata.carrier,
+        });
+      })
+      .catch(() => {
+        /* a failed read leaves the hint standing; it is not a result */
+      });
+  }
+
+  /**
+   * Draw a case's phone hit (this session's or its saved annotation) into
+   * the input and the outcome line, marking the line as this case's result
+   * so the section hint does not overwrite it.
+   * @param {object} hit - A lookup result or a saved hit with the same
+   *   fields (phoneNumber, parsed, geolocation, carrier)
+   * @private
+   */
+  _applyCasePhoneHit(hit) {
+    if (this._phoneInput) {
+      this._phoneInput.value = hit.parsed?.national || hit.phoneNumber || '';
+    }
+    this._phoneStatus.textContent = this._phoneResultStatusText(
+      hit,
+      hit.phoneNumber || '',
+    );
+    this._phoneStatus.style.color = '#4ade80';
+    // The line now holds this case's saved result, not the hint.
+    this._phoneStatusIsResult = true;
   }
 
   _refreshTogglePanel() {

@@ -5957,5 +5957,13 @@
   "This browser's speech-recognition service is unavailable. Typed commands still work.": "Служба розпізнавання мовлення в цьому браузері недоступна. Набрані команди досі працюють.",
   "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "Завантажується локальна мовна модель. Перший раз вона скачується, після цього зберігається на цьому пристрої.",
   "The local speech model could not load. Trying the browser speech recognition instead.": "Не вдалося завантажити локальну мовну модель. Пробуємо розпізнавання мовлення браузера замість неї.",
-  "The local speech model stopped listening. Typed commands still work.": "Локальна мовна модель перестала слухати. Набрані команди досі працюють."
+  "The local speech model stopped listening. Typed commands still work.": "Локальна мовна модель перестала слухати. Набрані команди досі працюють.",
+  "Correlate case data": "Зіставити дані справи",
+  "No correlated entities in this case yet.": "У цій справі поки немає зіставлених сутностей.",
+  "The number {number} is saved in {count} lookups for this case.": {
+    "one": "Номер {number} збережено в {count} перевірці за цією справою.",
+    "few": "Номер {number} збережено в {count} перевірках за цією справою.",
+    "many": "Номер {number} збережено в {count} перевірках за цією справою.",
+    "other": "Номер {number} збережено в {count} перевірках за цією справою."
+  }
 }

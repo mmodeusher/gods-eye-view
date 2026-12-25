@@ -5957,5 +5957,13 @@
   "This browser's speech-recognition service is unavailable. Typed commands still work.": "Служба распознавания речи в этом браузере недоступна. Набранные команды по-прежнему работают.",
   "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "Загружается локальная речевая модель. При первом запуске она скачивается, после этого хранится на этом устройстве.",
   "The local speech model could not load. Trying the browser speech recognition instead.": "Не удалось загрузить локальную речевую модель. Пробуем распознавание речи браузера вместо неё.",
-  "The local speech model stopped listening. Typed commands still work.": "Локальная речевая модель перестала слушать. Набранные команды по-прежнему работают."
+  "The local speech model stopped listening. Typed commands still work.": "Локальная речевая модель перестала слушать. Набранные команды по-прежнему работают.",
+  "Correlate case data": "Сопоставить данные дела",
+  "No correlated entities in this case yet.": "В этом деле пока нет сопоставленных сущностей.",
+  "The number {number} is saved in {count} lookups for this case.": {
+    "one": "Номер {number} сохранён в {count} проверке по этому делу.",
+    "few": "Номер {number} сохранён в {count} проверках по этому делу.",
+    "many": "Номер {number} сохранён в {count} проверках по этому делу.",
+    "other": "Номер {number} сохранён в {count} проверках по этому делу."
+  }
 }
