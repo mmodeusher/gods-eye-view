@@ -7158,6 +7158,8 @@
       "src/investigation/osint/data/publicSuffixes.js",
       "src/investigation/osint/data/timezones.js",
       "src/investigation/osint/correlate.js",
+      "src/investigation/osint/customSearchAdapter.js",
+      "src/investigation/osint/dorkGenerator.js",
       "src/investigation/osint/email.js",
       "src/investigation/osint/entityGraph.js",
       "src/investigation/osint/exifReader.js",

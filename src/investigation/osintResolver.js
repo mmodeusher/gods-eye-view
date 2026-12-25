@@ -16,6 +16,7 @@ import { resolveMediaOSINT } from './osint/media.js';
 import { resolveCorrelationOSINT } from './osint/correlate.js';
 import { attachFreeSources } from './osint/freeSourceAdapter.js';
 import { attachScraperFindings } from './osint/scraperAdapter.js';
+import { attachCustomSearchFindings } from './osint/customSearchAdapter.js';
 import {
   createDefaultCache,
   createPhoneCacheKey,
@@ -213,6 +214,10 @@ export class OSINTResolver {
     // on, so the deterministic phone facts are untouched and offline
     // degradation never suppresses them.
     await attachFreeSources(result, context.freeSources);
+    // Opt-in Google Custom Search dorking rides the cached result too: it
+    // runs only when the service reports its switch is on, and never
+    // touches google.com/search (the official Custom Search API only).
+    await attachCustomSearchFindings(result, context.customSearch);
     return result;
   }
 
@@ -308,6 +313,7 @@ export class OSINTResolver {
     const data = resolveEmailOSINT(params.value);
     if (data.success === true) {
       await attachFreeSources(data, params.context?.freeSources);
+      await attachCustomSearchFindings(data, params.context?.customSearch);
     }
     return { ...data, type: params.type };
   }
@@ -326,6 +332,7 @@ export class OSINTResolver {
     const data = resolveUsernameOSINT(params.value);
     if (data.success === true) {
       await attachScraperFindings(data, params.context?.scrapers);
+      await attachCustomSearchFindings(data, params.context?.customSearch);
     }
     return { ...data, type: params.type };
   }
@@ -348,6 +355,7 @@ export class OSINTResolver {
     });
     if (data.success === true) {
       await attachFreeSources(data, params.context?.freeSources);
+      await attachCustomSearchFindings(data, params.context?.customSearch);
     }
     return { ...data, type: params.type };
   }
@@ -388,6 +396,7 @@ export class OSINTResolver {
     });
     if (data.success === true) {
       await attachScraperFindings(data, params.context?.scrapers);
+      await attachCustomSearchFindings(data, params.context?.customSearch);
     }
     return { ...data, type: params.type };
   }

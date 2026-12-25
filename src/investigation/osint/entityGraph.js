@@ -11,7 +11,10 @@
  *   username, domain/IP, media), from an opt-in free-source finding set
  *   (Gravatar display name + verified accounts — `osint/freeSourceAdapter.js`),
  *   from an opt-in scraper finding set (`osint/scraperAdapter.js` — the
- *   name a people-search aggregator echoed back), or from free text / a
+ *   name a people-search aggregator echoed back), from an opt-in Google
+ *   Custom Search finding set (`osint/customSearchAdapter.js` — the
+ *   domains, handles and text-scanned identifiers of its indexed result
+ *   links), or from free text / a
  *   stored case annotation, pull out the correlatable
  *   entities: phone numbers
  *   (normalized through phone.js's Phase-3 matching key), email addresses
@@ -626,6 +629,72 @@ function extractFromResult(result, source) {
           value: echo,
         }),
       );
+    }
+    return entities;
+  }
+
+  // Custom Search findings (osint/customSearchAdapter.js) join the graph so
+  // the opt-in indexed-result links correlate with the vertical findings.
+  // Each result link yields its registrable domain and first path segment
+  // as a handle; the title/snippet text is scanned with the free-text
+  // extractor for emails, handles, domains, phones and name-like
+  // co-mentions. A miss, an offline call or an absent field yields nothing,
+  // never a guess — an indexed page is a lead, not an identity.
+  if (type === 'custom-search') {
+    const calls = Array.isArray(result.calls) ? result.calls : [];
+    for (const call of calls) {
+      if (call?.source !== 'google-custom-search' || call.ok !== true) {
+        continue;
+      }
+      const items = Array.isArray(call.data?.items) ? call.data.items : [];
+      for (const item of items) {
+        const link = asText(item?.link);
+        if (link) {
+          let parsed;
+          try {
+            parsed = new URL(link);
+          } catch {
+            continue;
+          }
+          const host = parsed.hostname.toLowerCase();
+          if (host) {
+            const registrable = registrableOf(host);
+            entities.push(
+              entity({
+                kind: 'domain',
+                label: registrable,
+                key: registrable,
+                source,
+                field: 'customSearch.items.domain',
+                value: host,
+              }),
+            );
+          }
+          const segment = parsed.pathname.split('/').filter(Boolean)[0];
+          if (segment) {
+            entities.push(
+              entity({
+                kind: 'handle',
+                label: segment,
+                key: segment,
+                source,
+                field: 'customSearch.items.handle',
+                value: segment,
+              }),
+            );
+          }
+        }
+        const scanned = extractEntitiesFromText(
+          `${asText(item?.title)} ${asText(item?.snippet)}`,
+          source,
+        );
+        for (const found of scanned) {
+          entities.push({
+            ...found,
+            field: `customSearch.items.text:${found.field.split(':')[1]}`,
+          });
+        }
+      }
     }
     return entities;
   }
