@@ -5771,5 +5771,12 @@
   "This browser's speech-recognition service is unavailable. Typed commands still work.": "שירות זיהוי הדיבור של דפדפן זה אינו זמין. פקודות שהוקלדו עדיין עובדות.",
   "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "טוען את דגם הדיבור המקומי. בפעם הראשונה הוא מורד; אחריו הוא נשמר במכשיר הזה.",
   "The local speech model could not load. Trying the browser speech recognition instead.": "דגם הדיבור המקומי לא יכול היה להיטען. מנסה את זיהוי הדיבור של הדפדפן במקומו.",
-  "The local speech model stopped listening. Typed commands still work.": "דגם הדיבור המקומי חדל להקשיב. פקודות שהוקלדו עדיין עובדות."
+  "The local speech model stopped listening. Typed commands still work.": "דגם הדיבור המקומי חדל להקשיב. פקודות שהוקלדו עדיין עובדות.",
+  "Correlate case data": "תאם נתוני תיק",
+  "No correlated entities in this case yet.": "אין עדיין ישויות מתואמות בתיק זה.",
+  "The number {number} is saved in {count} lookups for this case.": {
+    "one": "המספר {number} שמור ב-{count} בדיקה לתיק זה.",
+    "two": "המספר {number} שמור ב-{count} בדיקות לתיק זה.",
+    "other": "המספר {number} שמור ב-{count} בדיקות לתיק זה."
+  }
 }

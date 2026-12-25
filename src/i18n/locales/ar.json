@@ -6329,5 +6329,15 @@
   "This browser's speech-recognition service is unavailable. Typed commands still work.": "خدمة التعرف الصوتي في هذا المتصفح غير متاحة. تبقى الأوامر المكتوبة تعمل.",
   "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "جارٍ تحميل نموذج الصوت المحلي. يُنزَّل مرة واحدة؛ وبعدها يُحفظ على هذا الجهاز.",
   "The local speech model could not load. Trying the browser speech recognition instead.": "تعذّر تحميل نموذج الصوت المحلي. تجريب تعرف الصوت في المتصفح بدلاً من ذلك.",
-  "The local speech model stopped listening. Typed commands still work.": "توقف نموذج الصوت المحلي عن الاستماع. تبقى الأوامر المكتوبة تعمل."
+  "The local speech model stopped listening. Typed commands still work.": "توقف نموذج الصوت المحلي عن الاستماع. تبقى الأوامر المكتوبة تعمل.",
+  "Correlate case data": "ربط بيانات الحالة",
+  "No correlated entities in this case yet.": "لا توجد كيانات مترابطة في هذه الحالة بعد.",
+  "The number {number} is saved in {count} lookups for this case.": {
+    "zero": "الرقم {number} محفوظ في {count} استعلامات لهذه الحالة.",
+    "one": "الرقم {number} محفوظ في استعلام واحد ({count}) لهذه الحالة.",
+    "two": "الرقم {number} محفوظ في استعلامين ({count}) لهذه الحالة.",
+    "few": "الرقم {number} محفوظ في {count} استعلامات لهذه الحالة.",
+    "many": "الرقم {number} محفوظ في {count} استعلامًا لهذه الحالة.",
+    "other": "الرقم {number} محفوظ في {count} استعلامات لهذه الحالة."
+  }
 }

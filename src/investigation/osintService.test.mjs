@@ -855,6 +855,64 @@ test("correlateWithCase resolves the case's annotations through the real stores"
   );
 });
 
+test('a case lookup persists an annotation the case reads back', async (t) => {
+  fakeStorage(t);
+  silenceConsole(t);
+  const caseManager = new CaseManager();
+  const annotationPersistence = new AnnotationPersistence(caseManager);
+  const service = new OSINTService({
+    resolver: stubResolver({
+      success: true,
+      type: 'phone',
+      parsed: {
+        isValid: true,
+        e164: '+13184697461',
+        national: '(318) 469-7461',
+      },
+      geolocation: { areaCode: '318', city: 'Shreveport', state: 'LA' },
+      carrier: { type: 'unknown' },
+    }),
+    caseManager,
+    annotationPersistence,
+  });
+
+  const testCase = caseManager.createCase('Round trip');
+  await service.lookupPhoneNumber('3184697461', {
+    caseId: testCase.id,
+    saveToCase: true,
+  });
+
+  // The annotation is stored with its case and metadata intact…
+  const stored = [...annotationPersistence.getAll().entries()];
+  assert.equal(stored.length, 1, 'one annotation was persisted');
+  const [annotationId, extension] = stored[0];
+  assert.equal(extension.caseId, testCase.id);
+  assert.equal(extension.metadata.type, 'phone_osint');
+  assert.equal(extension.metadata.phoneNumber, '3184697461');
+  assert.equal(extension.metadata.geolocation.city, 'Shreveport');
+  // …linked to the case…
+  assert.ok(
+    caseManager.getCase(testCase.id).annotationIds.includes(annotationId),
+    'the case carries the annotation id',
+  );
+  // …and read back for the case.
+  const readBack = await service.getPhoneOSINTForCase(testCase.id);
+  assert.equal(readBack.length, 1);
+  assert.equal(readBack[0].annotationId, annotationId);
+  assert.equal(readBack[0].metadata.geolocation.state, 'LA');
+
+  // A lookup that asks not to save persists nothing.
+  await service.lookupPhoneNumber('2145551234', {
+    caseId: testCase.id,
+    saveToCase: false,
+  });
+  assert.equal(
+    annotationPersistence.getAll().size,
+    1,
+    'saveToCase: false persists nothing',
+  );
+});
+
 test('investigate withAi falls back to grounded phone templates when the model is absent', async (t) => {
   fakeStorage(t);
   silenceConsole(t);

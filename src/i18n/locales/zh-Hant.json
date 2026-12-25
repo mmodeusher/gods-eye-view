@@ -5399,5 +5399,10 @@
   "This browser's speech-recognition service is unavailable. Typed commands still work.": "此瀏覽器的語音識別服務不可用。鍵入的命令仍可使用。",
   "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "正在加載本地語音模型。首次使用時會下載，之後緩存在此設備上。",
   "The local speech model could not load. Trying the browser speech recognition instead.": "本地語音模型無法加載。改為嘗試瀏覽器的語音識別。",
-  "The local speech model stopped listening. Typed commands still work.": "本地語音模型已停止聆聽。鍵入的命令仍可使用。"
+  "The local speech model stopped listening. Typed commands still work.": "本地語音模型已停止聆聽。鍵入的命令仍可使用。",
+  "Correlate case data": "關聯案件數據",
+  "No correlated entities in this case yet.": "此案件中尚無可關聯的實體。",
+  "The number {number} is saved in {count} lookups for this case.": {
+    "other": "號碼 {number} 在此案件中已保存 {count} 次查詢。"
+  }
 }

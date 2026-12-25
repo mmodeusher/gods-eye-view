@@ -5585,5 +5585,11 @@
   "This browser's speech-recognition service is unavailable. Typed commands still work.": "Der Spracherkennungsdienst dieses Browsers ist nicht verfügbar. Tippbefehle funktionieren weiterhin.",
   "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "Lokales Spracherkennungsmodell wird geladen. Beim ersten Mal wird es heruntergeladen; danach ist es auf diesem Gerät gespeichert.",
   "The local speech model could not load. Trying the browser speech recognition instead.": "Das lokale Spracherkennungsmodell ließ sich nicht laden. Versuche stattdessen die Spracherkennung des Browsers.",
-  "The local speech model stopped listening. Typed commands still work.": "Das lokale Spracherkennungsmodell hat das Zuhören beendet. Tippbefehle funktionieren weiterhin."
+  "The local speech model stopped listening. Typed commands still work.": "Das lokale Spracherkennungsmodell hat das Zuhören beendet. Tippbefehle funktionieren weiterhin.",
+  "Correlate case data": "Falldaten korrelieren",
+  "No correlated entities in this case yet.": "In diesem Fall gibt es noch keine korrelierten Entitäten.",
+  "The number {number} is saved in {count} lookups for this case.": {
+    "one": "Die Nummer {number} ist in {count} Suche in diesem Fall gespeichert.",
+    "other": "Die Nummer {number} ist in {count} Suchen in diesem Fall gespeichert."
+  }
 }

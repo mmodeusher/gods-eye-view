@@ -5,6 +5,10 @@
 // (UX-4/UX-5), the AI section keys its hit by case (G3), deleting a case
 // cleans up its annotations (G5), and the kit UiDialog replaces the browser
 // prompt()/confirm() for case naming and delete confirmation (A10/UX-3).
+// Plus the user-reported case-data bug: a case's saved phone hits are
+// re-displayed when its case is selected (the number used to vanish and
+// stay gone), and the AI section correlates only what the case's stored
+// annotations contain — honestly saying so when there is nothing.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,7 +46,7 @@ function mountPanel(t, { caseManager, osintService } = {}) {
 }
 
 /** A stub OSINT service recording what the panel asked it for. */
-function stubService(t, { hit } = {}) {
+function stubService(t, { hit, saved } = {}) {
   const looked = [];
   const summarized = [];
   return {
@@ -54,7 +58,7 @@ function stubService(t, { hit } = {}) {
         ? { success: true, parsed: { national: number }, ...hit }
         : { success: true, parsed: { national: number } };
     },
-    getPhoneOSINTForCase: async () => [],
+    getPhoneOSINTForCase: async () => saved ?? [],
     summarizeHits: async (task) => {
       summarized.push(task);
       return { text: 'brief' };
@@ -324,4 +328,259 @@ test('deleting a case through the panel cleans up its annotations', (t) => {
     undefined,
     "the case's annotation row went with it",
   );
+});
+
+// ── The user-reported case-data bug: saved hits vanish on case switch ────────
+
+/** Let a panel's queued saved-hits read (and its render) settle. */
+const flushPanel = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('selecting a case re-displays its saved phone hits', async (t) => {
+  const saved = [
+    {
+      annotationId: 'ann-1',
+      metadata: {
+        type: 'phone_osint',
+        phoneNumber: '3184697461',
+        parsed: { national: '(318) 469-7461' },
+        geolocation: { city: 'Shreveport', state: 'LA' },
+      },
+    },
+  ];
+  const osint = stubService(t, { saved });
+  const { panel, cm } = mountPanel(t, { osintService: osint });
+
+  // Creating the case activates it: the switch reads the case's stored hits
+  // back and draws them, not the section hint.
+  cm.createCase('Case A');
+  await flushPanel();
+
+  assert.equal(
+    panel._phoneStatus.textContent,
+    'Found: (318) 469-7461 — Shreveport, LA',
+    'the saved hit is re-rendered, not the hint',
+  );
+  assert.equal(
+    panel._phoneInput.value,
+    '(318) 469-7461',
+    'the case\'s phone number repopulates the input',
+  );
+});
+
+test('switching away drops the hit and re-selecting the case restores it', async (t) => {
+  const osint = stubService(t);
+  const { panel, cm } = mountPanel(t, { osintService: osint });
+
+  const caseA = cm.createCase('Case A');
+  panel._phoneInput.value = '214-555-1234';
+  await panel._handlePhoneLookup(panel._phoneInput);
+  assert.ok(
+    panel._phoneStatus.textContent.startsWith('Found:'),
+    'the lookup drew its outcome line',
+  );
+
+  // Activate-on-create switches to a case with no hits of its own.
+  cm.createCase('Case B');
+  assert.equal(
+    panel._phoneStatus.textContent,
+    translate('Enter a phone number to lookup'),
+    'the switch drops the previous case\'s outcome',
+  );
+  assert.equal(
+    panel._phoneInput.value,
+    '',
+    'the input no longer holds the previous case\'s number',
+  );
+
+  // Re-select case A by clicking its row: this session's hit is restored.
+  const rowA = [...panel._listContainer.querySelectorAll('.case-item')].find(
+    (row) =>
+      row.querySelector('.case-item-select')?.textContent === 'Case A',
+  );
+  rowA.querySelector('.case-item-select').click();
+
+  assert.equal(
+    panel._phoneStatus.textContent,
+    'Found: 214-555-1234',
+    'the case\'s own hit is re-rendered',
+  );
+  assert.equal(
+    panel._phoneInput.value,
+    '214-555-1234',
+    'the case\'s number repopulates the input',
+  );
+  assert.equal(cm.getActiveCaseId(), caseA.id, 'the clicked case is active');
+});
+
+test('a stale saved-hits read never overwrites a newer case selection', async (t) => {
+  // Case A's saved-hits read is held open; the user selects case B (no hits)
+  // before it lands. When the read finally resolves, its case is gone: the
+  // result is dropped, never drawn over case B's section.
+  const cm = new CaseManager();
+  const caseA = cm.createCase('Case A');
+  cm.createCase('Case B');
+  cm.setActiveCase(caseA.id);
+
+  let releaseSlowRead;
+  const osint = {
+    getPhoneOSINTForCase: async (caseId) => {
+      if (caseId === caseA.id) {
+        await new Promise((resolve) => {
+          releaseSlowRead = resolve;
+        });
+        return [
+          {
+            annotationId: 'ann-1',
+            metadata: {
+              type: 'phone_osint',
+              phoneNumber: '3184697461',
+              parsed: { national: '(318) 469-7461' },
+            },
+          },
+        ];
+      }
+      return [];
+    },
+  };
+  const { panel } = mountPanel(t, { caseManager: cm, osintService: osint });
+  // Mounting switched to case A and started its (slow) read.
+
+  // Select case B: its own read lands empty, so the hint stands.
+  const rowB = [...panel._listContainer.querySelectorAll('.case-item')].find(
+    (row) =>
+      row.querySelector('.case-item-select')?.textContent === 'Case B',
+  );
+  rowB.querySelector('.case-item-select').click();
+
+  // Now the stale read for case A resolves.
+  releaseSlowRead();
+  await flushPanel();
+
+  assert.equal(
+    panel._phoneStatus.textContent,
+    translate('Enter a phone number to lookup'),
+    "the late read for a case the user left is not drawn",
+  );
+  assert.equal(
+    panel._phoneInput.value,
+    '',
+    "the input does not take the late read's number",
+  );
+});
+
+// ── AI correlation: real saved data only, honest when there is nothing ───────
+
+test('correlate surfaces the case\'s real saved correlations', async (t) => {
+  // The same number stored twice, in two spellings: a real correlation.
+  const saved = [
+    {
+      annotationId: 'ann-1',
+      metadata: { type: 'phone_osint', phoneNumber: '3184697461' },
+    },
+    {
+      annotationId: 'ann-2',
+      metadata: { type: 'phone_osint', phoneNumber: '(318) 469-7461' },
+    },
+  ];
+  const osint = stubService(t, { saved });
+  const { panel, cm } = mountPanel(t, { osintService: osint });
+  cm.createCase('Case A');
+
+  panel._panel.querySelector('.case-ai-correlate-btn').click();
+  await flushPanel();
+
+  assert.ok(
+    panel._aiStatus.textContent.includes('(318) 469-7461'),
+    'the correlation names the stored number',
+  );
+  assert.ok(
+    panel._aiStatus.textContent.includes('2 lookups'),
+    'the correlation counts the stored lookups',
+  );
+});
+
+test('correlate honestly says so when the case has one hit and nothing to correlate', async (t) => {
+  const osint = stubService(t, {
+    saved: [
+      {
+        annotationId: 'ann-1',
+        metadata: { type: 'phone_osint', phoneNumber: '3184697461' },
+      },
+    ],
+  });
+  const { panel, cm } = mountPanel(t, { osintService: osint });
+  cm.createCase('Case A');
+
+  panel._panel.querySelector('.case-ai-correlate-btn').click();
+  await flushPanel();
+
+  assert.equal(
+    panel._aiStatus.textContent,
+    translate('No correlated entities in this case yet.'),
+    'one stored hit is not dressed up as a correlation',
+  );
+});
+
+test('correlate honestly says so when the case has no hits', async (t) => {
+  const osint = stubService(t);
+  const { panel, cm } = mountPanel(t, { osintService: osint });
+  cm.createCase('Case A');
+
+  panel._panel.querySelector('.case-ai-correlate-btn').click();
+  await flushPanel();
+
+  assert.equal(
+    panel._aiStatus.textContent,
+    translate('No OSINT hits for this case yet.'),
+    'the same honest empty the summarize action gives',
+  );
+});
+
+test('correlation never invents data beyond the saved results', async (t) => {
+  const storedNumbers = ['3184697461', '(318) 469-7461'];
+  const osint = stubService(t, {
+    saved: storedNumbers.map((phoneNumber, i) => ({
+      annotationId: `ann-${i + 1}`,
+      metadata: { type: 'phone_osint', phoneNumber },
+    })),
+  });
+  const { panel, cm } = mountPanel(t, { osintService: osint });
+  cm.createCase('Case A');
+
+  panel._panel.querySelector('.case-ai-correlate-btn').click();
+  await flushPanel();
+
+  const text = panel._aiStatus.textContent;
+  assert.ok(
+    text.includes('(318) 469-7461'),
+    'the stored number is named in its stored spelling',
+  );
+  // Banned claims: nothing about people, owners or accounts that the stored
+  // results do not contain may appear.
+  for (const banned of [
+    'John',
+    'Smith',
+    'Jane',
+    'Doe',
+    'owner',
+    'name:',
+    '@',
+    'facebook',
+    'instagram',
+    'twitter',
+    'linkedin',
+    'Verizon',
+    'AT&T',
+    'T-Mobile',
+  ]) {
+    assert.ok(!text.includes(banned), `invented field leaked: ${banned}`);
+  }
+  // Every digit run in the output is the stored count, or a group of the
+  // stored number's digits — never an invented one.
+  const storedDigits = storedNumbers.map((n) => n.replace(/\D/g, ''));
+  for (const digits of text.match(/\d+/g) ?? []) {
+    const known =
+      digits === '2' || storedDigits.some((stored) => stored.includes(digits));
+    assert.ok(known, `invented number leaked: ${digits}`);
+  }
 });

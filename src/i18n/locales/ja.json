@@ -5399,5 +5399,10 @@
   "This browser's speech-recognition service is unavailable. Typed commands still work.": "このブラウザの音声認識サービスは利用できません。入力したコマンドは引き続き使えます。",
   "Loading the local speech model. The first time downloads it; after that it is cached on this device.": "ローカルの音声モデルを読み込んでいます。初回はダウンロードされ、以降はこのデバイスに保存されます。",
   "The local speech model could not load. Trying the browser speech recognition instead.": "ローカルの音声モデルを読み込めませんでした。代わりにブラウザの音声認識を試みます。",
-  "The local speech model stopped listening. Typed commands still work.": "ローカルの音声モデルは聞き取りを停止しました。入力したコマンドは引き続き使えます。"
+  "The local speech model stopped listening. Typed commands still work.": "ローカルの音声モデルは聞き取りを停止しました。入力したコマンドは引き続き使えます。",
+  "Correlate case data": "事件データを相関付け",
+  "No correlated entities in this case yet.": "この事件にはまだ相関するエンティティはありません。",
+  "The number {number} is saved in {count} lookups for this case.": {
+    "other": "この事件では番号 {number} が {count} 件の検索で保存されています。"
+  }
 }
