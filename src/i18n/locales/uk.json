@@ -5953,5 +5953,6 @@
   "Correlations": "Кореляції",
   "No local model answered at {endpoint}. Start the local runtime, then try again.": "Локальна модель не відповіла за адресою {endpoint}. Запустіть локальне середовище та спробуйте ще раз.",
   "No microphone was found. Connect one, or type a command.": "Мікрофон не знайдено. Підключіть його або введіть команду.",
-  "This browser has no built-in speech recognition. Typed commands still work.": "У цьому браузері немає вбудованого розпізнавання мовлення. Набрані команди досі працюють."
+  "This browser has no built-in speech recognition. Typed commands still work.": "У цьому браузері немає вбудованого розпізнавання мовлення. Набрані команди досі працюють.",
+  "This browser's speech-recognition service is unavailable. Typed commands still work.": "Служба розпізнавання мовлення в цьому браузері недоступна. Набрані команди досі працюють."
 }
