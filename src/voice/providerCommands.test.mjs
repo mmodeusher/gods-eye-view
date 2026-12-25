@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createProviderCommands,
+  readStoredVoiceProvider,
   readVoiceProvider,
 } from './providerCommands.js';
 import { createVoiceCommands as bindVoiceCommands } from './sessionCommands.js';
@@ -964,4 +965,198 @@ test('voice commands load place names for the UI language at start and on a chan
   setLocale('fr');
   await settle();
   assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Baltic Sea');
+});
+
+// ── The local provider: selection, the local-first default, and the
+// missing-key degradation (localSession.js). ────────────────────────────────
+
+test('readStoredVoiceProvider reports the stored choice or null', () => {
+  assert.equal(
+    readStoredVoiceProvider({ getItem: () => 'local' }),
+    'local',
+  );
+  assert.equal(readStoredVoiceProvider({ getItem: () => null }), null);
+  assert.equal(readStoredVoiceProvider({ getItem: () => '' }), null);
+  assert.equal(
+    readStoredVoiceProvider({
+      getItem() {
+        throw Error('denied');
+      },
+    }),
+    null,
+  );
+});
+
+test('readVoiceProvider keeps its traditional default and honours a preferred one', () => {
+  const stored = (value) => ({ getItem: () => value });
+  // The traditional default stands when no preference is given.
+  assert.equal(
+    readVoiceProvider(stored(null), ['local', 'openai', 'gemini']),
+    'openai',
+  );
+  // A host may prefer the local provider while nothing is stored.
+  assert.equal(
+    readVoiceProvider(stored(null), ['local', 'openai', 'gemini'], 'local'),
+    'local',
+  );
+  // A stored choice always wins over the preference.
+  assert.equal(
+    readVoiceProvider(stored('gemini'), ['local', 'openai', 'gemini'], 'local'),
+    'gemini',
+  );
+  // An unsupported preference falls back like the traditional one.
+  assert.equal(
+    readVoiceProvider(stored(null), ['openai', 'gemini'], 'local'),
+    'openai',
+  );
+});
+
+/** A minimal provider-commands fixture: fake mounts, counted storage. */
+function providerFixture(t, { savedProvider = null, resolveDefaultProvider } = {}) {
+  const prior = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => {
+    globalThis.window = prior;
+  });
+  const storageWrites = [];
+  const storage = {
+    getItem: (key) => (key === 'gev.voice.provider' ? savedProvider : null),
+    setItem: (key, value) => storageWrites.push([key, value]),
+  };
+  const events = [];
+  const mounts = [];
+  const runner = { resetConversation() {}, dispose() {} };
+  const bind = (options) => {
+    mounts.push(options.provider);
+    const session = {
+      state: 'idle',
+      adapter: { getStartOptions: () => ({ pushToTalk: false }) },
+      isActive: () => session.state === 'listening',
+      start: (settings = {}) => {
+        session.state = 'connecting';
+        options.onSessionEvent({ type: 'state', state: 'connecting' });
+        if (options.provider === 'openai') {
+          // The cloud provider dead-ends on the missing server key.
+          session.state = 'error';
+          options.onSessionEvent({
+            type: 'state',
+            state: 'error',
+            detail: 'Needs OPENAI_API_KEY — add it in Provider Settings',
+            missingKey: true,
+          });
+        } else {
+          session.state = 'listening';
+          options.onSessionEvent({ type: 'state', state: 'listening' });
+        }
+      },
+      stop: () => {
+        session.state = 'idle';
+      },
+      destroy: () => {},
+      sendText: () => true,
+      sendMapEvent: () => true,
+      subscribe: () => () => {},
+      signal: new AbortController().signal,
+    };
+    return {
+      session,
+      ui: {},
+      status: 'idle',
+      chatPresentation: () => null,
+    };
+  };
+  const factories = { openai() {}, local() {} };
+  return {
+    storage,
+    events,
+    mounts,
+    storageWrites,
+    create: (options = {}) =>
+      createProviderCommands(
+        {
+          supportedProviders: ['openai', 'local'],
+          runner,
+          onSessionEvent: (event) => events.push(event),
+          ...(resolveDefaultProvider ? { resolveDefaultProvider } : {}),
+          ...options,
+        },
+        { bind, factories, storage },
+      ),
+  };
+}
+
+test('a missing cloud key degrades to the local provider instead of dead-ending', async (t) => {
+  const f = providerFixture(t, {});
+  const facade = f.create();
+  assert.equal(facade.provider, 'openai');
+  await facade.start({ pushToTalk: false });
+  // The voice attempt resumed on the local provider…
+  assert.equal(facade.provider, 'local');
+  assert.deepEqual(f.mounts, ['openai', 'local']);
+  // …the key error was suppressed, and the local status speaks instead.
+  assert.equal(
+    f.events.some((event) => event.state === 'error'),
+    false,
+  );
+  assert.ok(f.events.some((event) => event.state === 'listening'));
+  // Nothing was persisted: the degradation is the host's, not the person's.
+  assert.deepEqual(f.storageWrites, []);
+  facade.destroy();
+});
+
+test('a host without the local provider keeps its missing-key error', async (t) => {
+  const f = providerFixture(t, {});
+  const facade = f.create({ supportedProviders: ['openai'] });
+  assert.equal(facade.provider, 'openai');
+  await facade.start({ pushToTalk: false });
+  // No local provider to degrade to: the error stands, as before.
+  assert.equal(facade.provider, 'openai');
+  assert.ok(f.events.some((event) => event.state === 'error'));
+  facade.destroy();
+});
+
+test('the local-first default switches while no cloud key is configured, and is not stored', async (t) => {
+  const f = providerFixture(t, {
+    resolveDefaultProvider: async () => 'local',
+  });
+  const facade = f.create();
+  // The traditional default stands while the host's probe runs.
+  assert.equal(facade.provider, 'openai');
+  await settle();
+  await settle();
+  assert.equal(facade.provider, 'local');
+  assert.deepEqual(f.mounts, ['openai', 'local']);
+  assert.deepEqual(f.storageWrites, []);
+  // The switch is silent: discovery starts no session.
+  assert.equal(facade.state, 'idle');
+  facade.destroy();
+});
+
+test('a configured cloud key keeps the traditional default', async (t) => {
+  const f = providerFixture(t, { resolveDefaultProvider: async () => null });
+  const facade = f.create();
+  await settle();
+  await settle();
+  assert.equal(facade.provider, 'openai');
+  assert.deepEqual(f.mounts, ['openai']);
+  facade.destroy();
+});
+
+test('a stored provider choice wins over the local-first default', async (t) => {
+  let consulted = 0;
+  const f = providerFixture(t, {
+    savedProvider: 'local',
+    resolveDefaultProvider: async () => {
+      consulted++;
+      return 'openai';
+    },
+  });
+  const facade = f.create();
+  await settle();
+  await settle();
+  // The stored choice stands; the probe never runs.
+  assert.equal(facade.provider, 'local');
+  assert.equal(consulted, 0);
+  assert.deepEqual(f.mounts, ['local']);
+  facade.destroy();
 });

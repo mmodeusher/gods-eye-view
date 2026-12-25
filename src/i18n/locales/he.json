@@ -5764,5 +5764,8 @@
   "Plausible": "סביר",
   "Ruled out": "נפסל",
   "Ranked pivots": "צירים מדורגים",
-  "Correlations": "קורלציות"
+  "Correlations": "קורלציות",
+  "No local model answered at {endpoint}. Start the local runtime, then try again.": "אף מודל מקומי לא ענה ב־{endpoint}. הפעל את סביבת ההרצה המקומית, ונסה שוב.",
+  "No microphone was found. Connect one, or type a command.": "לא נמצא מיקרופון. חבר כזה, או הקלד פקודה.",
+  "This browser has no built-in speech recognition. Typed commands still work.": "לדפדפן זה אין זיהוי דיבור מובנה. פקודות שהוקלדו עדיין עובדות."
 }

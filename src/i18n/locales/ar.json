@@ -6322,5 +6322,8 @@
   "Plausible": "محتمل",
   "Ruled out": "مستبعد",
   "Ranked pivots": "نقاط الارتكاز المرتبة",
-  "Correlations": "ارتباطات"
+  "Correlations": "ارتباطات",
+  "No local model answered at {endpoint}. Start the local runtime, then try again.": "لم يستجب أي نموذج محلي عند {endpoint}. شغّل وقت التشغيل المحلي، ثم حاول مجددًا.",
+  "No microphone was found. Connect one, or type a command.": "لم يتم العثور على ميكروفون. صِل واحدًا، أو اكتب أمرًا.",
+  "This browser has no built-in speech recognition. Typed commands still work.": "لا يحتوي هذا المتصفح على تعرف صوتي مدمج. تبقى الأوامر المكتوبة تعمل."
 }

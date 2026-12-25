@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTextChat } from './textChat.js';
+import { createLocalProtocol } from './textProtocol.js';
+import { DEFAULT_MODEL } from '../investigation/osint/ai/localModelClient.js';
 import { t } from '../i18n/index.js';
 import { TOOL_ROUNDS_SPENT } from './realtimeProtocol.js';
 
@@ -729,4 +731,155 @@ test('a request over the size cap drops old turns instead of failing', async () 
   assert.ok(!texts.includes('Turn 1'));
   assert.equal(request.contents[0].role, 'user');
   assert.ok(request.contents[0].parts[0].text);
+});
+
+// The local provider: the same turn loop over the raw OpenAI-compatible wire
+// a local runtime speaks. No server sits between, and no key is ever named.
+const localWire = {
+  final: (text) => ({
+    choices: [
+      {
+        message: { role: 'assistant', content: text },
+        finish_reason: 'stop',
+      },
+    ],
+  }),
+  calls: (count, prefix = 'call') => ({
+    choices: [
+      {
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: Array.from({ length: count }, (_, index) => ({
+            id: `${prefix}-${index}`,
+            type: 'function',
+            function: { name: 'fly_to', arguments: '{}' },
+          })),
+        },
+      },
+    ],
+  }),
+  items: (body) => body.messages,
+  userTexts: (items) =>
+    items.filter((item) => item.role === 'user').map((item) => item.content),
+  results: (items) =>
+    items
+      .filter((item) => item.role === 'tool')
+      .map((item) => JSON.parse(item.content)),
+};
+
+function localHarness(replies, options = {}) {
+  return harness('local', replies, {
+    ...options,
+    chat: {
+      ...options.chat,
+      protocol: createLocalProtocol({
+        model: DEFAULT_MODEL,
+        tools: options.tools ?? [],
+      }),
+    },
+  });
+}
+
+test('local: a typed turn answers from the local runtime and stays usable', async () => {
+  const h = localHarness((n) => localWire.final(`Reply ${n}`));
+  h.chat.start();
+  h.chat.sendText('First');
+  await settle();
+  assert.equal(h.errors().length, 0);
+  assert.equal(h.completions().length, 1);
+  // The wire carries the resolved model and no credential.
+  const body = h.requests[0];
+  assert.equal(body.model, DEFAULT_MODEL);
+  assert.equal(body.stream, false);
+  assert.equal(body.tools, undefined);
+  assert.deepEqual(localWire.userTexts(body.messages), ['First']);
+  // The session stays usable: the next message continues the conversation.
+  h.chat.sendText('Second');
+  await settle();
+  assert.equal(h.errors().length, 0);
+  assert.equal(h.completions().length, 2);
+  assert.deepEqual(localWire.userTexts(localWire.items(h.requests[1])), [
+    'First',
+    'Second',
+  ]);
+  h.chat.stop();
+});
+
+test('local: a tool call runs and its result rides back paired by call id', async () => {
+  const h = localHarness((n) =>
+    n === 1 ? localWire.calls(1) : localWire.final('Done'),
+  );
+  h.chat.start();
+  h.chat.sendText('Fly there');
+  await settle();
+  assert.equal(h.actions.length, 1);
+  assert.equal(h.actions[0], 'fly_to');
+  assert.equal(h.errors().length, 0);
+  const items = localWire.items(h.requests[1]);
+  const results = localWire.results(items);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].ok, true);
+  // The result is a tool message paired with the call's id.
+  const tool = items.find((item) => item.role === 'tool');
+  assert.equal(tool.tool_call_id, 'call-0');
+  h.chat.stop();
+});
+
+test('local: a refused request says so without naming a cloud key', async () => {
+  const h = localHarness(() =>
+    Response.json({ error: 'unavailable' }, { status: 503 }),
+  );
+  h.chat.start();
+  h.chat.sendText('Hello');
+  await settle();
+  assert.equal(h.errors().length, 1);
+  assert.equal(h.errors()[0].detail, t('Could not connect. Try again.'));
+  // The session stays usable: no restart is needed before the next send.
+  assert.equal(h.chat.sendText('Again'), true);
+  h.chat.stop();
+});
+
+test('local: the runtime token report rides the usage event', async () => {
+  const h = localHarness(() => ({
+    ...localWire.final('Done.'),
+    usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 },
+  }));
+  h.chat.start();
+  h.chat.sendText('Hi');
+  await settle();
+  const usage = h.events.find((event) => event.type === 'usage');
+  assert.ok(usage, 'the usage event is reported');
+  assert.equal(usage.usage.inputTokens, 12);
+  assert.equal(usage.usage.outputTokens, 3);
+  assert.equal(usage.usage.totalTokens, 15);
+  h.chat.stop();
+});
+
+test('a cloud missing-key error is marked so the session can degrade to local', async () => {
+  const h = harness('openai', () =>
+    Response.json(
+      { error: 'Provider refused', code: 'API_KEY_MISSING' },
+      { status: 503 },
+    ),
+  );
+  h.chat.start();
+  h.chat.sendText('Hello');
+  await settle();
+  assert.equal(h.errors().length, 1);
+  assert.equal(h.errors()[0].missingKey, true);
+  h.chat.stop();
+});
+
+test('a local failure never marks a missing cloud key', async () => {
+  const h = localHarness(() =>
+    Response.json({ error: 'unavailable' }, { status: 503 }),
+  );
+  h.chat.start();
+  h.chat.sendText('Hello');
+  await settle();
+  assert.equal(h.errors().length, 1);
+  // The local runtime has no key to miss; the degradation flag stays off.
+  assert.equal(h.errors()[0].missingKey, undefined);
+  h.chat.stop();
 });

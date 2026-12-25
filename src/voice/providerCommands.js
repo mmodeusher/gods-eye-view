@@ -3,17 +3,27 @@ import { browserStorage } from '../browserStorage.js';
 
 const STORAGE_KEY = 'gev.voice.provider';
 
-export function readVoiceProvider(storage, supported = ['openai', 'gemini']) {
+/** The provider the person last chose, or null when none is stored. */
+export function readStoredVoiceProvider(storage) {
   let saved;
   try {
     saved = (storage ?? browserStorage())?.getItem(STORAGE_KEY);
   } catch {
     /* Storage is optional. */
   }
+  return typeof saved === 'string' && saved.length > 0 ? saved : null;
+}
+
+export function readVoiceProvider(
+  storage,
+  supported = ['openai', 'gemini'],
+  preferred = 'openai',
+) {
+  const saved = readStoredVoiceProvider(storage);
   return supported.includes(saved)
     ? saved
-    : supported.includes('openai')
-      ? 'openai'
+    : supported.includes(preferred)
+      ? preferred
       : supported[0];
 }
 
@@ -48,10 +58,16 @@ export function createProviderCommands(options, { bind, factories, storage }) {
     }
   };
   const destroy = () => stop({ removeUi: true });
-  const selectProvider = (next) => {
+  const selectProvider = (
+    next,
+    { persist = true, resume = null, focus = true } = {},
+  ) => {
     if (disposed || !supportedProviders.includes(next) || next === provider)
       return false;
-    const resume = voiceEnabled && current.session.isActive();
+    // The caller may resume an attempt it owns (a missing-key degradation
+    // restarts the voice it was starting); otherwise only a live session
+    // carries over.
+    const resumeVoice = resume ?? (voiceEnabled && current.session.isActive());
     // Carry the input mode, never a held key, microphone or conversation.
     const pushToTalk = Boolean(
       current.session.adapter.getStartOptions?.().pushToTalk,
@@ -72,19 +88,24 @@ export function createProviderCommands(options, { bind, factories, storage }) {
     options.runner.resetConversation?.();
     if (disposed || generation !== mountGeneration) return false;
     provider = next;
-    try {
-      stored()?.setItem(STORAGE_KEY, provider);
-    } catch {
-      /* Storage is optional. */
+    // The person's choice is stored. An automatic default or a missing-key
+    // degradation is the host's, not the person's, and is not persisted.
+    if (persist) {
+      try {
+        stored()?.setItem(STORAGE_KEY, provider);
+      } catch {
+        /* Storage is optional. */
+      }
     }
     mount(presentation);
-    if (resume && !disposed && provider === next)
+    if (resumeVoice && !disposed && provider === next)
       void current.session.start({
         pushToTalk,
         ...(textOnly ? { textOnly } : {}),
       });
-    // The new control renders first; focus stays on the provider choice.
-    void current.ui?.focus?.(['provider'], { anyVisibility: true });
+    // The new control renders first; focus stays on the provider choice
+    // when the person made it, and never for an automatic switch.
+    if (focus) void current.ui?.focus?.(['provider'], { anyVisibility: true });
     return true;
   };
 
@@ -92,6 +113,24 @@ export function createProviderCommands(options, { bind, factories, storage }) {
     if (event?.type === 'state' && event.state === 'connecting')
       voiceEnabled = true;
     if (event?.type === 'state' && ['idle', 'error'].includes(event.state)) {
+      // A cloud provider dead-ended on a missing key: degrade to the local
+      // provider instead, resuming the attempt. Nothing is persisted and the
+      // key error is not forwarded — the local mount's own status speaks.
+      if (
+        event.state === 'error' &&
+        event.missingKey === true &&
+        supportedProviders.includes('local') &&
+        provider !== 'local' &&
+        !disposed
+      ) {
+        voiceEnabled = true;
+        selectProvider('local', {
+          persist: false,
+          resume: true,
+          focus: false,
+        });
+        return;
+      }
       voiceEnabled = false;
     }
     // The host still observes the mounted provider's neutral session events.
@@ -160,6 +199,30 @@ export function createProviderCommands(options, { bind, factories, storage }) {
     window.__gevVoiceCommands = facade;
   }
   mount();
+  // Local-first default: while nothing is stored and the host can tell
+  // whether a cloud voice key is configured, prefer the local provider when
+  // no cloud key exists. The choice is not persisted: it is the host's
+  // default, not the person's.
+  const resolveDefault = options.resolveDefaultProvider;
+  if (
+    typeof resolveDefault === 'function' &&
+    readStoredVoiceProvider(stored()) == null
+  ) {
+    const generation = mountGeneration;
+    Promise.resolve()
+      .then(() => resolveDefault())
+      .then((next) => {
+        if (disposed || generation !== mountGeneration) return;
+        if (!next || next === provider || !supportedProviders.includes(next))
+          return;
+        // The person may have chosen meanwhile; their choice always wins.
+        if (readStoredVoiceProvider(stored()) != null) return;
+        selectProvider(next, { persist: false, focus: false });
+      })
+      .catch(() => {
+        /* The default stands. */
+      });
+  }
   options.signal?.addEventListener('abort', destroy, { once: true });
   if (options.signal?.aborted) destroy();
   return facade;
