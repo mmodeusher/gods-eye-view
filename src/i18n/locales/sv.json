@@ -5578,5 +5578,8 @@
   "Plausible": "Trolig",
   "Ruled out": "Uteslutet",
   "Ranked pivots": "Rankade pivots",
-  "Correlations": "Korrelationer"
+  "Correlations": "Korrelationer",
+  "No local model answered at {endpoint}. Start the local runtime, then try again.": "Ingen lokal modell svarade på {endpoint}. Starta den lokala körningen och försök igen.",
+  "No microphone was found. Connect one, or type a command.": "Hittade ingen mikrofon. Anslut en, eller skriv en kommando.",
+  "This browser has no built-in speech recognition. Typed commands still work.": "Den här webbläsaren har ingen inbyggd taligenkänning. Skrivna komandon fungerar fortfarande."
 }

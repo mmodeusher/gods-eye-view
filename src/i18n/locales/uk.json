@@ -5950,5 +5950,8 @@
   "Plausible": "Ймовірно",
   "Ruled out": "Виключено",
   "Ranked pivots": "Ранжовані опорні точки",
-  "Correlations": "Кореляції"
+  "Correlations": "Кореляції",
+  "No local model answered at {endpoint}. Start the local runtime, then try again.": "Локальна модель не відповіла за адресою {endpoint}. Запустіть локальне середовище та спробуйте ще раз.",
+  "No microphone was found. Connect one, or type a command.": "Мікрофон не знайдено. Підключіть його або введіть команду.",
+  "This browser has no built-in speech recognition. Typed commands still work.": "У цьому браузері немає вбудованого розпізнавання мовлення. Набрані команди досі працюють."
 }

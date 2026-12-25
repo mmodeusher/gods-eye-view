@@ -40,6 +40,9 @@ const PARTIAL_NOTE =
 /** Text-only HTTP turns: no Live token, socket, microphone or audio context. */
 export function createTextChat({
   provider,
+  // A provider may bring its own protocol object (the local provider does:
+  // its wire is built per session around the resolved model and tools).
+  protocol: injectedProtocol = null,
   emit,
   runAction,
   signal,
@@ -49,7 +52,7 @@ export function createTextChat({
   dataManager = null,
   timeoutMs = 90000,
 }) {
-  const protocol = textProtocols[provider];
+  const protocol = injectedProtocol ?? textProtocols[provider];
   const sessionUsage = emptyTextUsage();
   let active = false;
   let turn = null;
@@ -142,8 +145,10 @@ export function createTextChat({
     turnUsage = usage;
     // A failed turn ends only itself: history, subscriptions and the session
     // stay, so the next message continues the same conversation.
-    // `reason` says why, in one word, for telemetry.
-    const fail = (detail, reason) => {
+    // `reason` says why, in one word, for telemetry. `missingKey` marks the
+    // one failure the session owner degrades to the local provider instead
+    // of dead-ending (providerCommands.js).
+    const fail = (detail, reason, missingKey = false) => {
       if (!active || turn !== owner || signal?.aborted) return;
       if (partial?.owner === owner) partial.keep();
       turn = null;
@@ -153,6 +158,7 @@ export function createTextChat({
         state: 'error',
         detail,
         reason,
+        ...(missingKey && { missingKey: true }),
         usage: { ...usage },
       });
     };
@@ -219,16 +225,12 @@ export function createTextChat({
     // The last request of a capped turn asks for an answer with no tools.
     const encode = (final = false) =>
       JSON.stringify(
-        final
-          ? {
-              ...protocol.request([
-                ...past,
-                ...contents,
-                protocol.user(TOOL_ROUNDS_SPENT),
-              ]),
-              final: true,
-            }
-          : protocol.request([...past, ...contents]),
+        protocol.request(
+          final
+            ? [...past, ...contents, protocol.user(TOOL_ROUNDS_SPENT)]
+            : [...past, ...contents],
+          { final },
+        ),
       );
     let blocked = false;
     let resetFailed = false;
@@ -293,7 +295,7 @@ export function createTextChat({
         // A failed reply may carry no JSON; its status still explains it.
         if (response.ok || owner.signal.aborted) throw error;
       }
-      recordUsage(data?.usage);
+      recordUsage(protocol.readUsage ? protocol.readUsage(data) : data?.usage);
       if (!response.ok)
         throw Object.assign(new Error('Request failed'), {
           status: response.status,
@@ -566,6 +568,7 @@ export function createTextChat({
                             ? stepLimitDetail()
                             : t('Could not connect. Try again.'),
         reason,
+        error?.code === 'API_KEY_MISSING',
       );
     } finally {
       recordUsage(null);

@@ -180,8 +180,13 @@ export function createVoiceCommands({
         event.state === 'error'
           ? detail() || t('Voice could not be started.')
           : '',
-      // "Check microphone permission" is wrong advice for a missing key.
-      hint: () => !(event.state === 'error' && event.missingKey === true),
+      // "Check microphone permission" is wrong advice for a missing key or
+      // a local-runtime status the session words itself.
+      hint: () =>
+        !(
+          event.state === 'error' &&
+          (event.missingKey === true || event.localVoice === true)
+        ),
     });
   });
   // Captions, plan and result card nested in the control; it only reads

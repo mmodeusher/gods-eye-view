@@ -5392,5 +5392,8 @@
   "Plausible": "合理",
   "Ruled out": "已排除",
   "Ranked pivots": "樞紐點排序",
-  "Correlations": "關聯"
+  "Correlations": "關聯",
+  "No local model answered at {endpoint}. Start the local runtime, then try again.": "本地模型未在 {endpoint} 應答。請啟動本地運行時，然後重試。",
+  "No microphone was found. Connect one, or type a command.": "未找到麥克風。請連接一個，或鍵入命令。",
+  "This browser has no built-in speech recognition. Typed commands still work.": "此瀏覽器沒有內置語音識別。鍵入的命令仍可使用。"
 }

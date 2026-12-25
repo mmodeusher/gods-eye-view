@@ -5764,5 +5764,8 @@
   "Ruled out": "Descartado",
   "Ranked pivots": "Pivotes clasificados",
   "Correlations": "Correlaciones",
-  "Plausible": "Plausible"
+  "Plausible": "Plausible",
+  "No local model answered at {endpoint}. Start the local runtime, then try again.": "Ningún modelo local respondió en {endpoint}. Inicia el motor local y vuelve a intentarlo.",
+  "No microphone was found. Connect one, or type a command.": "No se encontró ningún micrófono. Conecta uno, o escribe un comando.",
+  "This browser has no built-in speech recognition. Typed commands still work.": "Este navegador no tiene reconocimiento de voz integrado. Los comandos escritos siguen funcionando."
 }

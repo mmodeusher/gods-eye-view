@@ -1,6 +1,9 @@
 export const VOICE_PROVIDERS = Object.freeze({
   openai: Object.freeze({ label: 'OpenAI' }), // i18n-ignore: provider product name
   gemini: Object.freeze({ label: 'Gemini' }), // i18n-ignore: provider product name
+  // The on-machine runtime class (Ollama, LM Studio, llama.cpp); the select
+  // renders the label as-is, like the product names above.
+  local: Object.freeze({ label: 'Local' }), // i18n-ignore: provider class name
 });
 
 /** Optional providers require an explicit host opt-in and an available factory. */
