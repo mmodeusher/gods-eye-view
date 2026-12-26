@@ -102,6 +102,17 @@ function createErrorRecord(source, error, extra = {}) {
 function formatErrorForDisplay(record) {
   // A missing key is a setup step, not a connection fault: say where to add it.
   if (record.code === 'API_KEY_MISSING') return missingVoiceKeyText();
+  // A microphone refusal is worded per class, as the voice sessions word it
+  // (localSession.js, geminiSession.js): the permission advice is for a
+  // denied microphone, the connect-one line for a browser that sees no input
+  // at all. These are the browser's own DOMException names from the capture
+  // above; any other failure keeps its recorded detail.
+  if (record.name === 'NotAllowedError')
+    return t(
+      'Microphone permission was denied. Allow microphone access and try again.',
+    );
+  if (record.name === 'NotFoundError' || record.name === 'DevicesNotFoundError')
+    return t('No microphone was found. Connect one, or type a command.');
   const primary = [record.source, record.message].filter(Boolean).join(': ');
   const state = [
     record.errorDetail && `detail=${record.errorDetail}`,

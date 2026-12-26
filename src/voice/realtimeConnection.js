@@ -1,5 +1,6 @@
 import { t } from '../i18n/index.js';
 import { isStoriesOpen } from './realtimeInputPolicy.js';
+import { acquireMicrophone, readPreferredMicDeviceId } from './micDevices.js';
 
 const DISCONNECT_GRACE_MS = 6000;
 
@@ -119,14 +120,13 @@ export class RealtimeConnection {
         servedTier: minted.tier || null,
         ratesRecognized: costState.ratesRecognized,
       });
-      localStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-        },
-      });
+      // The stored device choice (an external interface the person picked)
+      // when one is stored; the browser's default input otherwise. A stored
+      // device the browser no longer sees falls back to the default once,
+      // inside acquireMicrophone (micDevices.js).
+      localStream = (
+        await acquireMicrophone({ deviceId: readPreferredMicDeviceId() })
+      ).stream;
       if (this.abandonStart(epoch, { localStream, localPc })) return;
       this.stream = localStream;
       this.setMicrophoneEnabled(

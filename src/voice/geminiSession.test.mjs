@@ -3668,3 +3668,60 @@ test('a silent open-mic start lets playing Radio be heard', async () => {
   assert.equal(h.state.ducked, false);
   h.c.stop();
 });
+
+test('a stored audio input is asked for exactly, and a gone one falls back to the default', async () => {
+  const writes = [];
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (key) => (key === 'gev.voice.micDevice' ? 'iface-1' : null),
+    setItem: (key, value) => writes.push([key, value]),
+    removeItem: (key) => writes.push([key, null]),
+  };
+  let h;
+  const asked = [];
+  try {
+    h = harness({
+      getUserMedia: async (constraints) => {
+        asked.push(constraints?.audio?.deviceId ?? null);
+        // The stored interface is gone: the browser says so with NotFoundError.
+        if (constraints?.audio?.deviceId?.exact === 'iface-1')
+          throw Object.assign(new Error('gone'), { name: 'NotFoundError' });
+        return h.makeStream();
+      },
+    });
+    await h.c.start();
+    assert.equal(h.c.status, 'listening');
+    // The stored device is asked for exactly; the gone one falls back to the
+    // browser's default input once, and the stale choice is cleared.
+    assert.deepEqual(asked, [{ exact: 'iface-1' }, null]);
+    assert.deepEqual(writes.at(-1), ['gev.voice.micDevice', null]);
+    h.c.stop();
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previous;
+  }
+});
+
+test('a microphone the browser cannot find is worded as no input found', async () => {
+  const h = harness({
+    getUserMedia: async () => {
+      throw Object.assign(new Error('none'), { name: 'NotFoundError' });
+    },
+  });
+  await h.c.start();
+  const error = h.events
+    .filter((event) => event.type === 'state' && event.state === 'error')
+    .at(-1);
+  assert.ok(error, 'the absent microphone is reported');
+  // The honest no-input wording stands: the browser saw no audio input at
+  // all, which is not a permission refusal and is not worded as one.
+  assert.equal(
+    error.sourceDetail,
+    'No microphone was found. Connect one, or type a command.',
+  );
+  assert.equal(
+    error.detail,
+    t('No microphone was found. Connect one, or type a command.'),
+  );
+  h.c.stop();
+});

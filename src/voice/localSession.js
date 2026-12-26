@@ -36,6 +36,7 @@ import {
 } from '../investigation/osint/ai/localModelClient.js';
 import { browserStorage } from '../browserStorage.js';
 import { getLocale, msg, t } from '../i18n/index.js';
+import { acquireMicrophone, readPreferredMicDeviceId } from './micDevices.js';
 
 /** The voice provider's own endpoint/model choice (the AI layer keeps its own). */
 export const LOCAL_VOICE_CONFIG_KEY = 'gev.voice.local';
@@ -140,11 +141,18 @@ function browserSpeechRecognition() {
  * 'unknown' when the browser has no getUserMedia to ask with (or the check
  * fails some other way) — the caller then lets recognition decide for itself.
  *
+ * A stored device choice (micDevices.js) is honoured: the check asks the
+ * same device the ears will, so a stored device the browser no longer sees
+ * falls back to the default input inside the check rather than failing the
+ * preflight the ears would have survived.
+ *
  * @param {Object} [options]
  * @param {Function} [options.getUserMedia] - Injectable surface.
+ * @param {string|null} [options.deviceId] - The selected audio input
+ *   device, or null for the browser's default input.
  * @returns {Promise<'granted' | 'denied' | 'no-microphone' | 'unknown'>}
  */
-export async function checkMicrophone({ getUserMedia } = {}) {
+export async function checkMicrophone({ getUserMedia, deviceId = null } = {}) {
   const mediaDevices = globalThis.navigator?.mediaDevices;
   const ask =
     typeof getUserMedia === 'function'
@@ -155,7 +163,8 @@ export async function checkMicrophone({ getUserMedia } = {}) {
   if (!ask) return 'unknown';
   let stream;
   try {
-    stream = await ask({ audio: true });
+    const acquired = await acquireMicrophone({ getUserMedia: ask, deviceId });
+    stream = acquired.stream;
   } catch (error) {
     const name = String(error?.name ?? '');
     if (name === 'NotAllowedError') return 'denied';
@@ -176,12 +185,14 @@ export async function checkMicrophone({ getUserMedia } = {}) {
  * The local ears are a browser feature: they capture through the browser's
  * microphone surface, so an environment without it has none, and the session
  * goes straight to the Web Speech path below.
+ * @param {string|null} [deviceId] - The selected audio input device
+ *   (micDevices.js), or null for the browser's default input.
  * @returns {Object|null} The engine, or null where this is no browser.
  */
-function createBrowserWhisper() {
+function createBrowserWhisper(deviceId = null) {
   const mediaDevices = globalThis.navigator?.mediaDevices;
   if (typeof mediaDevices?.getUserMedia !== 'function') return null;
-  return createLocalWhisper();
+  return createLocalWhisper({ deviceId });
 }
 
 /**
@@ -238,10 +249,12 @@ function defaultUtterance(text) {
  * @param {Object} [options.synthesis] - speechSynthesis-like surface.
  * @param {Function} [options.createStatus] - Presence prober factory.
  * @param {Function} [options.checkMic] - Microphone preflight
- *   (checkMicrophone by default): resolves what the microphone check found.
+ *   (checkMicrophone by default), asked with `{ deviceId }` for the stored
+ *   device choice: resolves what the microphone check found.
  * @param {Function} [options.createWhisper] - Local-ears factory
- *   (createBrowserWhisper by default): the engine, or null where this is no
- *   browser; the Web Speech recognition path stands behind it.
+ *   (createBrowserWhisper by default), given the stored device choice: the
+ *   engine, or null where this is no browser; the Web Speech recognition
+ *   path stands behind it.
  * @returns {Object} The voice adapter.
  */
 export function createLocalSession({
@@ -378,9 +391,12 @@ export function createLocalSession({
       // The microphone preflight runs before the speech service is asked: a
       // refusal of the microphone and a refusal of the speech service are
       // different failures, and the wording must name the one that happened.
+      // The stored device choice (an external interface the person picked)
+      // is honoured by the check and by the ears alike.
+      const preferredMic = readPreferredMicDeviceId(storage ?? undefined);
       let mic = 'unknown';
       try {
-        mic = await checkMic();
+        mic = await checkMic({ deviceId: preferredMic });
       } catch {
         /* The check is best effort; recognition decides for itself. */
       }
@@ -402,7 +418,7 @@ export function createLocalSession({
       // The local ears first: local voice is local ears and a local brain.
       // The engine is a browser feature; where this environment has none the
       // session goes straight to the Web Speech path below.
-      const whisper = createWhisper();
+      const whisper = createWhisper(preferredMic);
       if (whisper) {
         emit({
           type: 'state',

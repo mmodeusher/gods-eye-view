@@ -25,6 +25,7 @@ import {
   responseInstructionForToolResult,
   isGlobeViewRefusal,
 } from './realtimeProtocol.js';
+import { acquireMicrophone, readPreferredMicDeviceId } from './micDevices.js';
 
 /** Longest a tool's spoken follow-up holds Radio muted before it returns. */
 const TOOL_REPLY_WAIT_MS = 8000;
@@ -847,25 +848,24 @@ export class GeminiSessionController {
       void initialized.catch(() => {});
       if (!this.owns(epoch)) return;
       signal.throwIfAborted();
-      const mediaRequest = Promise.resolve(
-        this.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            channelCount: 1,
-          },
-        }),
-      );
+      // The stored device choice (an external interface the person picked)
+      // when one is stored; the browser's default input otherwise. A stored
+      // device the browser no longer sees falls back to the default once,
+      // inside acquireMicrophone (micDevices.js).
+      const mediaRequest = acquireMicrophone({
+        getUserMedia: this.getUserMedia,
+        deviceId: readPreferredMicDeviceId(),
+      });
       // Permission prompts cannot be cancelled. A later grant still belongs
       // to this attempt and must release its own tracks after stop/timeout.
       void mediaRequest.then(
-        (stream) => {
+        ({ stream } = {}) => {
           if (!this.owns(epoch) || signal.aborted) releaseStream(stream);
         },
         () => {},
       );
-      acquiredStream = await waitForSignal(mediaRequest, signal);
+      const acquired = await waitForSignal(mediaRequest, signal);
+      acquiredStream = acquired.stream;
       if (!this.owns(epoch)) {
         releaseStream(acquiredStream);
         return;
@@ -1017,11 +1017,14 @@ export class GeminiSessionController {
         ? msg(
             'Microphone permission was denied. Allow microphone access and try again.',
           )
-        : error?.name === 'TimeoutError'
-          ? msg('Gemini connection timed out. Try again.')
-          : error?.wording?.text ||
-            error?.message ||
-            msg('Gemini voice could not start');
+        : error?.name === 'NotFoundError' ||
+            error?.name === 'DevicesNotFoundError'
+          ? msg('No microphone was found. Connect one, or type a command.')
+          : error?.name === 'TimeoutError'
+            ? msg('Gemini connection timed out. Try again.')
+            : error?.wording?.text ||
+              error?.message ||
+              msg('Gemini voice could not start');
     this.lastError = error?.wording ? error.message : detail;
     this.stop({ preserveStatus: true });
     this.setStatus('error', detail, recovery, {

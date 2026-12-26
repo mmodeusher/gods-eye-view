@@ -430,6 +430,61 @@ test('checkMicrophone tells a granted, denied and absent microphone apart', asyn
   assert.equal(unreadable, 'unknown');
 });
 
+test('the microphone preflight honours the stored device choice and survives a gone one', async () => {
+  const asked = [];
+  const granted = await checkMicrophone({
+    getUserMedia: async (constraints) => {
+      asked.push(constraints?.audio?.deviceId ?? null);
+      // The stored interface is gone: the browser says so with NotFoundError.
+      if (constraints?.audio?.deviceId?.exact === 'iface-1')
+        throw Object.assign(new Error('gone'), { name: 'NotFoundError' });
+      return { getTracks: () => [] };
+    },
+    deviceId: 'iface-1',
+  });
+  // The default input stands in for the gone device: the check is honest
+  // about what works, not about which device answered.
+  assert.equal(granted, 'granted');
+  assert.deepEqual(asked, [{ exact: 'iface-1' }, null]);
+});
+
+test('the session passes its stored device choice to the preflight and the ears', async () => {
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (key) =>
+      key === 'gev.voice.micDevice' ? 'iface-1' : null,
+    setItem: () => {},
+    removeItem: () => {},
+  };
+  try {
+    let checked = null;
+    let whisperDevice = 'not-asked';
+    const session = createLocalSession({
+      emit: () => {},
+      runAction: async () => ({ ok: true }),
+      createStatus: present,
+      checkMic: async (options) => {
+        checked = options;
+        return 'granted';
+      },
+      createWhisper: (deviceId) => {
+        whisperDevice = deviceId;
+        return null;
+      },
+      createRecognition: () => ({ start() {}, stop() {} }),
+    });
+    await session.start({});
+    // The preflight and the ears are asked for the same stored device, so a
+    // choice made for an external interface is honoured end to end.
+    assert.deepEqual(checked, { deviceId: 'iface-1' });
+    assert.equal(whisperDevice, 'iface-1');
+    session.stop();
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previous;
+  }
+});
+
 test('a denied microphone is reported as the microphone own failure, before the speech service', async () => {
   const events = [];
   let askedRecognition = false;

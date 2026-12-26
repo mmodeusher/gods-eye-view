@@ -20,6 +20,7 @@
  *
  * @module localWhisper
  */
+import { acquireMicrophone } from './micDevices.js';
 
 /**
  * The model: open-weight Whisper tiny — the smallest multilingual Whisper,
@@ -92,6 +93,9 @@ export function resampleTo16k(audio, fromRate) {
  * @param {Function} [options.AudioContextClass] - Audio context surface.
  * @param {string} [options.model] - Model id.
  * @param {Function} [options.hasWebGPU] - WebGPU presence.
+ * @param {string|null} [options.deviceId] - The selected audio input device
+ *   (micDevices.js); the browser's default input when null. A stored device
+ *   the browser no longer sees falls back to the default once.
  * @returns {Object} The engine: ensureReady/listen/stop.
  */
 export function createLocalWhisper({
@@ -101,6 +105,7 @@ export function createLocalWhisper({
   AudioContextClass = null,
   model = WHISPER_MODEL,
   hasWebGPU = () => Boolean(globalThis.navigator?.gpu),
+  deviceId = null,
 } = {}) {
   let ready = null;
   let capture = null;
@@ -184,15 +189,13 @@ export function createLocalWhisper({
     }
     let stream;
     try {
-      // The same microphone constraints the cloud session captures with.
-      stream = await askMicrophone({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-        },
+      // The microphone constraints the cloud sessions capture with, for the
+      // selected device when one is stored (micDevices.js).
+      const acquired = await acquireMicrophone({
+        getUserMedia: askMicrophone,
+        deviceId,
       });
+      stream = acquired.stream;
     } catch (error) {
       onError?.(
         String(error?.name ?? '') === 'NotAllowedError'
