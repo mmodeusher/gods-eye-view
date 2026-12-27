@@ -317,6 +317,198 @@ test('a failed lookup renders its honest error, never findings', async (t) => {
   assert.equal(card.querySelector('.workbench-findings'), null);
 });
 
+// ── The case-save gate's verdict on the result card ────────────────────────────
+
+test('a gated run renders the honest not-added note and its specific reason', async (t) => {
+  const { store, stack } = mount(t);
+  store.publish({
+    results: [
+      {
+        id: 1,
+        input: 'Casey Morgan',
+        kind: 'text',
+        at: '2026-12-24T00:00:00.000Z',
+        saveTargetCaseId: 'case-1',
+        savedToCase: null,
+        caseCorrelation: {
+          attempted: true,
+          threshold: 'any',
+          caseHasData: true,
+          outcome: 'not-added-no-correlation',
+          persisted: false,
+          matches: [],
+          reason:
+            "The case's stored data shares no correlatable identifier with this finding — the hypothesis engine found no evidence-backed link, so the finding was not added to the case.",
+        },
+        result: {
+          kind: 'text',
+          handler: 'correlation',
+          input: 'Casey Morgan',
+          success: true,
+          source: 'live',
+          stub: false,
+          findings: [],
+          leads: [],
+          note: null,
+          timestamp: '2026-12-24T00:00:00.000Z',
+        },
+      },
+    ],
+    turns: [],
+  });
+  await nextTick();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const card = panel.querySelector('.workbench-result');
+  assert.equal(
+    card.querySelector('.workbench-result__save').textContent.trim(),
+    'Possible lead — no evidence-backed correlation with this case\'s data — not added to the case',
+    'the honest not-added note stands in place of a claimed save',
+  );
+  assert.match(
+    card.querySelector('.workbench-result__case-reason').textContent,
+    /not added to the case/,
+    'the specific reason rides with the note',
+  );
+  // No correlation section: there were no matches to surface.
+  assert.equal(card.querySelector('.workbench-case-correlation'), null);
+});
+
+test('a correlated run surfaces the possible correlations with the case', async (t) => {
+  const { store, stack } = mount(t);
+  store.publish({
+    results: [
+      {
+        id: 1,
+        input: 'Casey Morgan 3184697461',
+        kind: 'text',
+        at: '2026-12-24T00:00:00.000Z',
+        saveTargetCaseId: 'case-1',
+        savedToCase: { caseId: 'case-1', name: 'Phone case' },
+        caseCorrelation: {
+          attempted: true,
+          threshold: 'any',
+          caseHasData: true,
+          outcome: 'saved-correlated',
+          persisted: true,
+          matches: [
+            {
+              caseId: 'case-1',
+              caseName: 'Phone case',
+              annotationId: 'ann-1',
+              kind: 'phone',
+              label: '+13184697461',
+              matchType: 'exact',
+              score: 1,
+              confidence: 'high',
+              reason: 'Identical phone in the case annotation',
+              evidence: [
+                { source: 'input', field: 'parsed.e164', value: '+13184697461' },
+                {
+                  source: 'case-1:ann-1',
+                  field: 'metadata.phoneNumber',
+                  value: '3184697461',
+                },
+              ],
+            },
+          ],
+          reason:
+            "The engine found an evidence-backed correlation with the case's stored data — the finding saved with its evidence.",
+        },
+        result: {
+          kind: 'text',
+          handler: 'correlation',
+          input: 'Casey Morgan 3184697461',
+          success: true,
+          source: 'live',
+          stub: false,
+          findings: [],
+          leads: [],
+          note: null,
+          timestamp: '2026-12-24T00:00:00.000Z',
+        },
+      },
+    ],
+    turns: [],
+  });
+  await nextTick();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const card = panel.querySelector('.workbench-result');
+  // The read-back save line stands (the store really carries the finding)…
+  assert.equal(
+    card.querySelector('.workbench-result__save').textContent.trim(),
+    'Saved to case: Phone case',
+  );
+  // …and the possible correlations surface with the engine's honest fields.
+  const section = card.querySelector('.workbench-case-correlation');
+  assert.ok(section, 'the possible-correlations section renders');
+  assert.equal(
+    section.querySelector('.workbench-section__heading').textContent.trim(),
+    'Possible correlations with this case',
+  );
+  const match = section.querySelector('.workbench-edge');
+  assert.ok(match, 'the match renders as a row');
+  assert.ok(
+    match.textContent.includes('phone'),
+    'the match kind shows as data',
+  );
+  assert.ok(match.textContent.includes('high'), 'the confidence tier shows');
+  assert.ok(
+    match.textContent.includes('Identical phone in the case annotation'),
+    'the match reason shows as data',
+  );
+  assert.ok(
+    match.textContent.includes('3184697461'),
+    'the evidence the match compared shows',
+  );
+});
+
+test('a bootstrap run says plainly there was no case data to correlate against', async (t) => {
+  const { store, stack } = mount(t);
+  store.publish({
+    results: [
+      {
+        id: 1,
+        input: '3184697461',
+        kind: 'phone',
+        at: '2026-12-24T00:00:00.000Z',
+        saveTargetCaseId: 'case-1',
+        savedToCase: { caseId: 'case-1', name: 'New case' },
+        caseCorrelation: {
+          attempted: true,
+          threshold: 'any',
+          caseHasData: false,
+          outcome: 'saved-first-finding',
+          persisted: true,
+          matches: [],
+          reason:
+            "The case had no stored data to correlate against — this finding saved as the case's first data.",
+        },
+        result: {
+          kind: 'phone',
+          handler: 'phone',
+          input: '3184697461',
+          success: true,
+          source: 'live',
+          stub: false,
+          findings: [],
+          leads: [],
+          note: null,
+          timestamp: '2026-12-24T00:00:00.000Z',
+        },
+      },
+    ],
+    turns: [],
+  });
+  await nextTick();
+  const panel = stack.querySelector('#investigation-workbench-panel');
+  const card = panel.querySelector('.workbench-result');
+  assert.equal(
+    card.querySelector('.workbench-result__save').textContent.trim(),
+    "No stored case data to correlate against — saved as the case's first finding",
+    'the bootstrap is honest about there being nothing to correlate against',
+  );
+});
+
 test('investigating an email input renders the provider findings', async (t) => {
   const { store, stack } = mount(t);
   const workbench = new InvestigationWorkbench({

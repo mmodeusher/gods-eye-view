@@ -18,12 +18,21 @@ export class CaseManagementPanel {
    * @param {object} options
    * @param {import('../../investigation/caseManager.js').CaseManager} options.caseManager
    * @param {function} options.onCaseSelected
+   * @param {function} [options.onFindingRemoved] - Called after a saved finding is removed from its case (the presentation re-fetches the case's re-display)
    */
-  constructor({ caseManager, onCaseSelected, panelChrome, osintService }) {
+  constructor({
+    caseManager,
+    onCaseSelected,
+    panelChrome,
+    osintService,
+    onFindingRemoved,
+  }) {
     this.caseManager = caseManager;
     this.onCaseSelected = onCaseSelected;
     this._panelChrome = panelChrome || null;
     this.osintService = osintService || null;
+    this._onFindingRemoved =
+      typeof onFindingRemoved === 'function' ? onFindingRemoved : null;
     this._listContainer = null;
     this._lifetime = new UiLifetime();
     // The most recent phone lookup result per case, for the AI section's
@@ -42,8 +51,10 @@ export class CaseManagementPanel {
     // The active case the list last drew, to notice a switch.
     this._renderedActiveCaseId = null;
     // The open kit dialog, or null: { mode: 'create' } names a new case,
-    // { mode: 'delete', caseId, name } confirms a delete. The dialog host
-    // holds one UiDialog at a time.
+    // { mode: 'delete', caseId, name } confirms a delete, and
+    // { mode: 'removeFinding', caseId, annotationId, input } confirms
+    // removing one saved finding from its case. The dialog host holds one
+    // UiDialog at a time.
     this._dialog = null;
 
     this._createElements();
@@ -110,6 +121,10 @@ export class CaseManagementPanel {
     // AI section: summarize the case's OSINT hits and suggest leads.
     const aiSection = this._createAiSection();
 
+    // The case-save gate section: the persisted threshold a saved finding's
+    // correlation must reach. Only drawn with the service that persists it.
+    const gateSection = this._createGateSection();
+
     const listContainer = document.createElement('div');
     listContainer.className = 'case-list-container';
     listContainer.style.padding = '12px';
@@ -141,7 +156,13 @@ export class CaseManagementPanel {
       ),
       actions,
     );
-    content.append(phoneSection, aiSection, listContainer, actions);
+    content.append(
+      phoneSection,
+      aiSection,
+      gateSection,
+      listContainer,
+      actions,
+    );
     inner.appendChild(header);
     inner.appendChild(content);
     this._panel.appendChild(glow);
@@ -195,6 +216,28 @@ export class CaseManagementPanel {
     this._renderDialog();
   }
 
+  /**
+   * Open the remove-finding confirmation for one saved investigation
+   * finding. The dialog states exactly what removal does — verified
+   * against caseManager.removeAnnotationFromCase and AnnotationPersistence:
+   * it unlinks the finding from the case AND deletes its stored annotation
+   * row; the workbench result stays on screen until a reload, and other
+   * cases are untouched. The case manager's membership events
+   * (`annotationDetached` + its subscription notify) fire on confirm, so
+   * the panels follow.
+   * @param {{ caseId: string, annotationId: string, input?: string }} target
+   * @private
+   */
+  _openRemoveFindingDialog(target) {
+    this._dialog = {
+      mode: 'removeFinding',
+      caseId: target.caseId,
+      annotationId: target.annotationId,
+      input: typeof target.input === 'string' ? target.input : '',
+    };
+    this._renderDialog();
+  }
+
   _closeDialog() {
     this._dialog = null;
     this._renderDialog();
@@ -211,15 +254,19 @@ export class CaseManagementPanel {
     }
     const dialog = this._dialog;
     const creating = dialog.mode === 'create';
+    const removing = dialog.mode === 'removeFinding';
     const title = creating
       ? t('New Case')
-      : t('Delete case "{name}"?', { name: dialog.name });
+      : removing
+        ? t('Remove "{input}" from this case?', { input: dialog.input })
+        : t('Delete case "{name}"?', { name: dialog.name });
     const actions = [
       h(
         UiButton,
         {
           class: 'case-dialog-confirm',
           variant: 'action',
+          tone: removing ? 'danger' : 'accent',
           size: 'compact',
           label: t('Confirm'),
           onClick: () => this._confirmDialog(),
@@ -283,6 +330,17 @@ export class CaseManagementPanel {
                 }),
               ]
             : []),
+          ...(removing
+            ? [
+                h(
+                  'p',
+                  { class: 'case-dialog__remove-note' },
+                  t(
+                    'This unlinks the finding from the case and deletes its stored annotation. The workbench result stays on screen until you reload, and other cases are untouched.',
+                  ),
+                ),
+              ]
+            : []),
           h(Fragment, null, actions),
         ],
       ),
@@ -291,8 +349,9 @@ export class CaseManagementPanel {
   }
 
   /**
-   * Confirm the open dialog: create the named case, or delete the confirmed
-   * one. An empty name creates nothing and keeps the dialog open.
+   * Confirm the open dialog: create the named case, delete the confirmed
+   * one, or remove the confirmed saved finding from its case. An empty name
+   * creates nothing and keeps the dialog open.
    * @private
    */
   _confirmDialog() {
@@ -308,6 +367,16 @@ export class CaseManagementPanel {
     } else if (dialog.mode === 'delete') {
       this.caseManager.deleteCase(dialog.caseId);
       this._closeDialog();
+    } else if (dialog.mode === 'removeFinding') {
+      // The membership unlink + stored-annotation deletion, with the case
+      // manager's membership events (annotationDetached + notify) firing so
+      // the panels follow; then the owner's re-display re-fetches.
+      this.caseManager.removeAnnotationFromCase(
+        dialog.caseId,
+        dialog.annotationId,
+      );
+      this._closeDialog();
+      this._onFindingRemoved?.();
     }
   }
 
@@ -623,6 +692,143 @@ export class CaseManagementPanel {
     this._aiStatus = status;
     this._aiLeads = leads;
     return section;
+  }
+
+  /**
+   * The case-save gate section: the persisted threshold (correlationGate.js)
+   * a saved finding's correlation must reach before the finding is saved
+   * into a case. The honest default is "any evidence" — at least one
+   * evidence-backed correlation, any confidence tier; "exact identifier
+   * only" raises the bar to exact identifier matches. The setting is drawn
+   * only with the service that persists it (without one there is nothing to
+   * save through, so there is no bar to show). The select shows the level
+   * the service reports, never an assumed one.
+   * @returns {HTMLElement}
+   * @private
+   */
+  _createGateSection() {
+    const section = document.createElement('div');
+    section.className = 'case-gate-section';
+    section.style.padding = '12px';
+    section.style.borderBottom = '1px solid #397080';
+    section.style.backgroundColor = '#0a1a20';
+
+    const title = document.createElement('span');
+    title.className = 'case-gate-title';
+    title.textContent = t('Case save gate');
+    title.style.fontSize = '12px';
+    title.style.fontWeight = '600';
+    title.style.color = '#e3faff';
+    title.style.letterSpacing = '0.5px';
+
+    const row = document.createElement('div');
+    row.className = 'case-gate-row';
+    row.style.display = 'flex';
+    row.style.alignItems = 'center';
+    row.style.gap = '6px';
+    row.style.marginTop = '8px';
+
+    const hint = document.createElement('div');
+    hint.className = 'case-gate-hint';
+    hint.style.fontSize = '11px';
+    hint.style.color = '#8ab4c0';
+    hint.style.fontStyle = 'italic';
+    hint.style.marginTop = '6px';
+    hint.textContent = t(
+      "A finding is saved into the case only when it has an evidence-backed correlation to the case's stored data",
+    );
+
+    // Without the service there is nothing to persist a bar through, so the
+    // section stays out of the way rather than show a control that cannot
+    // save. The select rides the service's reported level.
+    if (
+      !this.osintService ||
+      typeof this.osintService.setCorrelationGate !== 'function'
+    ) {
+      section.style.display = 'none';
+      section.append(title, row, hint);
+      return section;
+    }
+
+    this._gateRow = row;
+    this._renderGateRow();
+    section.append(title, row, hint);
+    this._gateSection = section;
+    return section;
+  }
+
+  /**
+   * Draw the gate row's label + select into its row, on the level the
+   * service reports (never an assumed one). The select is a plain control —
+   * the kit's field controls are model-driven, and this setting is persisted
+   * imperatively, so a plain select (the phone input's own precedent) always
+   * reflects the service's honest answer after every change, applied or
+   * refused; a model-driven select would put a stale pick back on screen.
+   * @private
+   */
+  _renderGateRow() {
+    if (!this._gateRow || !this.osintService) return;
+    const level = this.osintService.getCorrelationGate?.().level ?? 'any';
+    const select = h(
+      'select',
+      {
+        id: 'case-gate-select',
+        class: 'case-gate-select',
+        'aria-label': t('Case save gate'),
+        style: {
+          flex: '1',
+          padding: '6px 8px',
+          backgroundColor: '#10242e',
+          color: '#e3faff',
+          border: '1px solid #397080',
+          borderRadius: '4px',
+          fontSize: '12px',
+        },
+        onChange: (event) => this._handleGateChange(event.target.value),
+      },
+      [
+        h('option', { value: 'any' }, t('Any evidence')),
+        h('option', { value: 'high' }, t('Exact identifier only')),
+      ],
+    );
+    render(
+      h(Fragment, null, [
+        h(
+          'label',
+          {
+            class: 'case-gate-label',
+            for: 'case-gate-select',
+            style: { fontSize: '11px', color: '#8ab4c0' },
+          },
+          t('Minimum correlation'),
+        ),
+        select,
+      ]),
+      this._gateRow,
+    );
+    // The options are in place after the synchronous render; put the level
+    // the service reports on the control.
+    const control = this._gateRow.querySelector('#case-gate-select');
+    if (control) control.value = level;
+  }
+
+  /**
+   * Persist the chosen save-gate level through the service, then redraw the
+   * row on the level the service actually reports — an applied write shows
+   * the new bar, a refused write keeps the old one, and the select never
+   * shows a change that did not apply.
+   * @param {string} level
+   * @private
+   */
+  _handleGateChange(level) {
+    if (
+      !this.osintService ||
+      typeof this.osintService.setCorrelationGate !== 'function'
+    ) {
+      return;
+    }
+    this.osintService.setCorrelationGate({ level });
+    this._renderGateRow();
   }
 
   /**

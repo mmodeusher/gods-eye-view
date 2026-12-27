@@ -184,6 +184,25 @@
   color: var(--text-secondary);
 }
 
+/* The specific, honest reason a case-gated run's finding was saved or
+   withheld (correlationGate.js): the engine's own words, at the helper
+   line's size — never a fabricated percentage. */
+.workbench-result__case-reason {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* The possible correlations with a case a gated run found: the engine's
+   evidence-backed case matches, rendered on the same edge surface as the
+   graph edges below (kind chip, confidence badge, score, reason,
+   evidence) — a hypothesis engine's output, never an identification. */
+.workbench-case-correlation {
+  margin-top: 2px;
+}
+
 .workbench-result__leads {
   display: flex;
   flex-wrap: wrap;

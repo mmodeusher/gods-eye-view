@@ -1,9 +1,23 @@
-import { h, render } from 'vue';
+import { h, ref, render } from 'vue';
 import { CaseManagementPanel } from './caseManagementPanel.js';
 import { formatNumber, t } from '../i18n/index.js';
 import UiBadge from './kit/UiBadge.vue';
+import UiButton from './kit/UiButton.vue';
 import UiChip from './kit/UiChip.vue';
 import { governorRequestRender } from '../renderGovernor.js';
+
+/**
+ * The kit badge tone for an engine confidence tier: an exact identifier
+ * match reads ok, a partial phone match warns, a name-like co-mention
+ * stays neutral — the tier's honesty, not a dressed-up claim.
+ * @param {string} confidence - The engine's confidence tier
+ * @returns {'ok' | 'warn' | 'neutral'}
+ */
+function confidenceTone(confidence) {
+  if (confidence === 'high') return 'ok';
+  if (confidence === 'medium') return 'warn';
+  return 'neutral';
+}
 
 /**
  * Draw a case's saved investigation findings — the free-source, scraper
@@ -15,16 +29,31 @@ import { governorRequestRender } from '../renderGovernor.js';
  * the correlation is counted, never claimed. A case with nothing saved
  * draws nothing (the caller owns the honest empty state).
  *
+ * Each saved finding also exposes its correlations for inspection (the
+ * manual correlation review): a "Review correlations" control opens the
+ * engine's stored case matches and graph edges — kind, confidence tier,
+ * score, reason and evidence, the engine's honest fields, never a
+ * fabricated percentage — a "Recheck correlations" control re-runs the
+ * engine against the case's other stored data on demand, and, when the
+ * caller passes `onRequestRemove`, a "Remove from case" control asks the
+ * caller to confirm removing this finding (the caller owns the honest
+ * removal semantics and the membership events).
+ *
  * Shared by the CASES panel's re-display and the DETAILS panel's case
  * view, so the two never drift into duplicate renderers (audit G2/B8).
  * @param {HTMLElement} container - Where to draw the findings
  * @param {Object[]} saved - The case's saved investigation annotations
+ * @param {Object} [options]
+ * @param {import('../investigation/osintService.js').OSINTService} [options.osintService] - The service whose `checkSavedFindingCorrelations` the recheck control drives
+ * @param {(entry: Object) => void} [options.onRequestRemove] - Asks the caller to confirm removing one saved finding from its case
  */
-export function renderSavedFindings(container, saved) {
+export function renderSavedFindings(container, saved, options = {}) {
   const entries = (Array.isArray(saved) ? saved : []).filter(
     (entry) => entry?.metadata,
   );
   if (!entries.length) return;
+
+  const { osintService = null, onRequestRemove = null } = options;
 
   const section = document.createElement('div');
   section.className = 'case-saved-findings';
@@ -37,6 +66,83 @@ export function renderSavedFindings(container, saved) {
       h('span', { class: 'case-saved-finding__count' }, formatNumber(count)),
     ]);
 
+  /** One engine match/edge row: kind chip, confidence badge and score,
+      then the reason and the two sources it compared — all data. */
+  const matchRow = (match, key) =>
+    h('div', { class: 'case-saved-finding__match', key }, [
+      h('div', { class: 'case-saved-finding__match-head' }, [
+        h(UiChip, { mono: true }, () => String(match?.kind ?? '')),
+        h(UiBadge, { tone: confidenceTone(match?.confidence) }, () =>
+          String(match?.confidence ?? ''),
+        ),
+        h(
+          'span',
+          { class: 'case-saved-finding__count' },
+          formatNumber(typeof match?.score === 'number' ? match.score : 0),
+        ),
+      ]),
+      h('p', { class: 'case-saved-finding__match-reason' }, () =>
+        String(match?.reason ?? ''),
+      ),
+      h(
+        'div',
+        { class: 'case-saved-finding__match-evidence' },
+        (Array.isArray(match?.evidence) ? match.evidence : []).map(
+          (evidence, index) =>
+            h(
+              'span',
+              { class: 'case-saved-finding__evidence', key: index },
+              () =>
+                `${evidence?.source ?? ''} · ${evidence?.field ?? ''}: ${
+                  evidence?.value ?? ''
+                }`,
+            ),
+        ),
+      ),
+    ]);
+
+  // The review state: which findings have their review open, and the
+  // manual re-check's answer per finding (annotationId -> the service's
+  // answer). Both are reactive so opening a review or a re-check landing
+  // redraws the list without a caller round-trip.
+  const openReviews = ref(new Set());
+  const rechecks = ref(new Map());
+
+  const toggleReview = (annotationId) => {
+    const next = new Set(openReviews.value);
+    if (next.has(annotationId)) next.delete(annotationId);
+    else next.add(annotationId);
+    openReviews.value = next;
+  };
+
+  const recheck = async (entry) => {
+    if (
+      !osintService ||
+      typeof osintService.checkSavedFindingCorrelations !== 'function'
+    ) {
+      return;
+    }
+    const pending = new Map(rechecks.value);
+    pending.set(entry.annotationId, { pending: true });
+    rechecks.value = pending;
+    let answer;
+    try {
+      answer = await osintService.checkSavedFindingCorrelations(
+        entry.caseId,
+        entry.annotationId,
+      );
+    } catch {
+      answer = {
+        success: false,
+        matches: [],
+        error: 'Re-check failed.',
+      };
+    }
+    const settled = new Map(rechecks.value);
+    settled.set(entry.annotationId, answer);
+    rechecks.value = settled;
+  };
+
   const SavedFindings = {
     render: () => [
       h('div', { class: 'case-saved-findings__heading' }, t('Saved findings')),
@@ -46,6 +152,14 @@ export function renderSavedFindings(container, saved) {
           ? metadata.findings
           : [];
         const correlation = metadata.correlation ?? null;
+        const caseMatches = Array.isArray(metadata.caseCorrelation?.matches)
+          ? metadata.caseCorrelation.matches
+          : [];
+        const edges = Array.isArray(correlation?.edges)
+          ? correlation.edges
+          : [];
+        const reviewOpen = openReviews.value.has(entry.annotationId);
+        const recheckAnswer = rechecks.value.get(entry.annotationId) ?? null;
         return h(
           'div',
           { class: 'case-saved-finding', key: entry.annotationId },
@@ -105,6 +219,161 @@ export function renderSavedFindings(container, saved) {
                   ]),
                 ]
               : []),
+            // The per-finding controls: review the stored correlations,
+            // re-check them against the case's other data on demand, and
+            // (when the caller owns removal) remove this finding from the
+            // case. One fragment for the whole row — a render() per button
+            // would replace the last.
+            h(
+              'div',
+              { class: 'case-saved-finding__actions' },
+              h(
+                UiButton,
+                {
+                  class: 'case-saved-finding__review-btn',
+                  variant: 'action',
+                  size: 'compact',
+                  label: reviewOpen
+                    ? t('Hide correlations')
+                    : t('Review correlations'),
+                  onClick: () => toggleReview(entry.annotationId),
+                },
+                () =>
+                  reviewOpen
+                    ? t('Hide correlations')
+                    : t('Review correlations'),
+              ),
+              ...(osintService &&
+              typeof osintService.checkSavedFindingCorrelations === 'function'
+                ? [
+                    h(
+                      UiButton,
+                      {
+                        class: 'case-saved-finding__recheck-btn',
+                        variant: 'action',
+                        size: 'compact',
+                        label: t('Recheck correlations'),
+                        onClick: () => recheck(entry),
+                      },
+                      () => t('Recheck correlations'),
+                    ),
+                  ]
+                : []),
+              ...(onRequestRemove
+                ? [
+                    h(
+                      UiButton,
+                      {
+                        class: 'case-saved-finding__remove-btn',
+                        variant: 'action',
+                        tone: 'danger',
+                        size: 'compact',
+                        label: t('Remove from case'),
+                        onClick: () => onRequestRemove(entry),
+                      },
+                      () => t('Remove from case'),
+                    ),
+                  ]
+                : []),
+            ),
+            // The manual correlation review: the engine's stored case
+            // matches and graph edges for inspection, the re-check's
+            // answer when one ran, or the honest empty state. Only what
+            // the store actually holds is drawn — never a claim.
+            ...(reviewOpen
+              ? [
+                  h('div', { class: 'case-saved-finding__review' }, [
+                    ...(caseMatches.length
+                      ? [
+                          h(
+                            'span',
+                            { class: 'case-saved-finding__review-heading' },
+                            t('Stored case correlations'),
+                          ),
+                          ...caseMatches.map((match, index) =>
+                            matchRow(
+                              match,
+                              `${entry.annotationId}-case-match-${index}`,
+                            ),
+                          ),
+                        ]
+                      : []),
+                    ...(edges.length
+                      ? [
+                          h(
+                            'span',
+                            { class: 'case-saved-finding__review-heading' },
+                            t('Stored graph correlations'),
+                          ),
+                          ...edges.map((edge, index) =>
+                            matchRow(
+                              edge,
+                              `${entry.annotationId}-edge-${index}`,
+                            ),
+                          ),
+                        ]
+                      : []),
+                    ...(recheckAnswer
+                      ? [
+                          ...(recheckAnswer.pending
+                            ? [
+                                h(
+                                  'span',
+                                  {
+                                    class: 'case-saved-finding__review-heading',
+                                  },
+                                  t('Working…'),
+                                ),
+                              ]
+                            : recheckAnswer.success &&
+                                Array.isArray(recheckAnswer.matches) &&
+                                recheckAnswer.matches.length
+                              ? [
+                                  h(
+                                    'span',
+                                    {
+                                      class:
+                                        'case-saved-finding__review-heading',
+                                    },
+                                    t(
+                                      "Rechecked against the case's other stored data",
+                                    ),
+                                  ),
+                                  ...recheckAnswer.matches.map((match, index) =>
+                                    matchRow(
+                                      match,
+                                      `${entry.annotationId}-recheck-${index}`,
+                                    ),
+                                  ),
+                                ]
+                              : [
+                                  h(
+                                    'span',
+                                    {
+                                      class: 'case-saved-finding__review-note',
+                                    },
+                                    () =>
+                                      typeof recheckAnswer.error === 'string'
+                                        ? recheckAnswer.error
+                                        : t(
+                                            "Recheck found no evidence-backed correlation with the case's other stored data",
+                                          ),
+                                  ),
+                                ]),
+                        ]
+                      : []),
+                    ...(!caseMatches.length && !edges.length && !recheckAnswer
+                      ? [
+                          h(
+                            'span',
+                            { class: 'case-saved-finding__review-note' },
+                            t('No case correlations stored with this finding'),
+                          ),
+                        ]
+                      : []),
+                  ]),
+                ]
+              : []),
           ],
         );
       }),
@@ -142,6 +411,8 @@ export class CaseManagementPresentation {
     this._pendingCaseId = null;
     /** @type {Function | null} — The case:selected handler, removed on destroy */
     this._onCaseSelectedEvent = null;
+    /** @type {Object | null} — The last case drawn, re-fetched after a saved finding is removed from it */
+    this._lastCaseData = null;
     this._unsubscribe = manager.subscribe((state) => {
       this.requestRender('case-management-updated');
       this.refresh();
@@ -155,6 +426,16 @@ export class CaseManagementPresentation {
         onCaseSelected: this.onCaseSelected,
         panelChrome: this._chrome,
         osintService: this.osintService,
+        // After a saved finding is removed from its case, the case's
+        // re-display re-fetches: the store no longer carries the finding,
+        // so the removed row disappears (the membership events have already
+        // fired — the case manager notifies its subscribers and emits
+        // `annotationDetached`, which the annotation store mirrors).
+        onFindingRemoved: () => {
+          if (this._lastCaseData) {
+            this._showCaseDetails(this._lastCaseData);
+          }
+        },
       });
     }
     return this._panel;
@@ -195,6 +476,8 @@ export class CaseManagementPresentation {
     // Guard: if there's already a pending fetch for a different case, this result will be discarded
     const requestedCaseId = caseData?.id;
     this._pendingCaseId = requestedCaseId;
+    // The last case drawn: a saved-finding removal re-fetches this case.
+    this._lastCaseData = caseData ?? null;
 
     console.log(
       '[CaseManagementPresentation] Showing case details for:',
@@ -383,12 +666,36 @@ export class CaseManagementPresentation {
    * Draw a case's saved investigation findings into the results container,
    * below the phone hits — delegated to the shared {@link renderSavedFindings}
    * so the CASES re-display and the DETAILS case view never drift apart.
+   * The removal control asks the panel's dialog to confirm; the honest
+   * removal semantics (membership unlink + stored-annotation deletion) are
+   * the case manager's and the annotation store's, stated in the dialog.
    * @param {HTMLElement} container - The results container
    * @param {Object[]} saved - The case's saved investigation annotations
    * @private
    */
   _renderSavedFindings(container, saved) {
-    renderSavedFindings(container, saved);
+    renderSavedFindings(container, saved, {
+      osintService: this.osintService,
+      onRequestRemove: (entry) => this._openRemoveFindingDialog(entry),
+    });
+  }
+
+  /**
+   * Ask the panel's dialog host to confirm removing one saved finding from
+   * its case. The dialog states exactly what removal does (verified
+   * against caseManager/annotationPersistence): it unlinks the finding from
+   * the case and deletes its stored annotation; the workbench result stays
+   * on screen until a reload and other cases are untouched.
+   * @param {Object} entry - The saved investigation annotation
+   * @private
+   */
+  _openRemoveFindingDialog(entry) {
+    this.panel?._openRemoveFindingDialog?.({
+      caseId: entry.caseId,
+      annotationId: entry.annotationId,
+      input:
+        typeof entry.metadata?.input === 'string' ? entry.metadata.input : '',
+    });
   }
 
   refresh() {

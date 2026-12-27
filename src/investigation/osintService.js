@@ -35,7 +35,16 @@ import {
 import { createAiStatus } from './osint/ai/aiStatus.js';
 import { createOsintAi } from './osint/ai/osintAi.js';
 import { detectInputKind, handlerForKind } from './osint/osintInputKind.js';
-import { buildEntityGraph as buildEntityGraphEngine } from './osint/entityGraph.js';
+import {
+  buildEntityGraph as buildEntityGraphEngine,
+  correlateWithCaseStores,
+  extractEntitiesFromAnnotation,
+} from './osint/entityGraph.js';
+import {
+  evaluateCaseCorrelation,
+  readCorrelationGateLevel,
+  writeCorrelationGateLevel,
+} from './correlationGate.js';
 import {
   HIBP_SOURCE_LABEL,
   GRAVATAR_EXISTS_LABEL,
@@ -2333,6 +2342,15 @@ export class OSINTService {
     // Only what was actually found is stored: the findings exactly as they
     // were labelled and the graph exactly as the engine built it — one
     // case's annotation never stands under another's.
+    //
+    // The save is gated on correlation (correlationGate.js): before the
+    // annotation is written, the engine correlates the run's entities
+    // against the case's EXISTING stored data, and the verdict rides the
+    // result (`investigation.caseCorrelation`) — the workbench surfaces
+    // the possible correlations, or the honest not-added reason. A finding
+    // with no evidence-backed correlation to the case's data is NOT added
+    // to the case; the result still carries its findings and the honest
+    // note. The bar is the persisted gate setting (any-evidence default).
     if (
       investigation.success === true &&
       options.saveToCase !== false &&
@@ -2344,7 +2362,20 @@ export class OSINTService {
         this.caseManager.getActiveCaseId?.() ||
         null;
       if (caseId && this.caseManager.getCase(caseId)) {
-        await this._saveInvestigationToCase(caseId, investigation);
+        const caseCorrelation = evaluateCaseCorrelation({
+          lookup,
+          caseId,
+          caseManager: this.caseManager,
+          annotationPersistence: this.annotationPersistence,
+        });
+        investigation.caseCorrelation = caseCorrelation;
+        if (caseCorrelation.persisted) {
+          await this._saveInvestigationToCase(
+            caseId,
+            investigation,
+            caseCorrelation,
+          );
+        }
       }
     }
 
@@ -2498,12 +2529,20 @@ export class OSINTService {
    * findings exactly as they were labelled, the graph exactly as the
    * engine built it); nothing is dressed up or invented here, and a run
    * that found nothing stores nothing.
+   *
+   * The caller gates the save on correlation ({@link
+   * evaluateCaseCorrelation}): a persisted annotation carries the gate's
+   * verdict and the engine's case matches (`metadata.caseCorrelation`) as
+   * its correlation evidence, so the case's re-display can inspect every
+   * match's kind, confidence tier, evidence and reason.
    * @param {string} caseId - Case ID
    * @param {InvestigationResult} investigation - The facade's result
+   * @param {Object} [caseCorrelation] - The gate verdict for this save
+   *   ({@link evaluateCaseCorrelation}'s answer), when the save was gated
    * @returns {Promise<void>}
    * @private
    */
-  async _saveInvestigationToCase(caseId, investigation) {
+  async _saveInvestigationToCase(caseId, investigation, caseCorrelation) {
     try {
       const correlation =
         investigation.correlation ??
@@ -2528,6 +2567,19 @@ export class OSINTService {
           ? investigation.findings
           : [],
         ...(correlation ? { correlation } : {}),
+        ...(caseCorrelation
+          ? {
+              caseCorrelation: {
+                threshold: caseCorrelation.threshold,
+                outcome: caseCorrelation.outcome,
+                caseHasData: caseCorrelation.caseHasData === true,
+                reason: caseCorrelation.reason,
+                matches: Array.isArray(caseCorrelation.matches)
+                  ? caseCorrelation.matches
+                  : [],
+              },
+            }
+          : {}),
         ...(investigation.freeSources?.enabled === true
           ? { freeSource: true }
           : {}),
@@ -2896,6 +2948,111 @@ export class OSINTService {
     }
   }
 
+  // ── Case-save correlation gate ──────────────────────────────────────────────
+
+  /**
+   * The persisted save-gate threshold in force: the bar an investigation's
+   * correlation must reach before its finding is saved into a case. The
+   * honest default is `any` — at least one evidence-backed correlation,
+   * any confidence tier; `high` admits only exact identifier matches.
+   * @returns {{ level: 'any' | 'high' }}
+   */
+  getCorrelationGate() {
+    return { level: readCorrelationGateLevel() };
+  }
+
+  /**
+   * Set the persisted save-gate threshold ({@link
+   * getCorrelationGate}). An unknown level changes nothing and reports the
+   * level actually in force (`ok: false`) — the bar is never loosened or
+   * tightened by a bad write, and the answer is honest about which level
+   * the next save will use.
+   * @param {Object} [config]
+   * @param {'any' | 'high'} [config.level]
+   * @returns {{ ok: boolean, level: 'any' | 'high' }}
+   */
+  setCorrelationGate(config = {}) {
+    const written = writeCorrelationGateLevel(config.level);
+    if (!written.ok) {
+      console.warn(
+        `[OSINTService] Unknown correlation gate level "${String(config.level)}"; ` +
+          `keeping "${written.level}".`,
+      );
+    }
+    return written;
+  }
+
+  /**
+   * Manually re-check one saved finding's correlations against its case's
+   * OTHER stored data — the engine re-run on demand, never a cached claim.
+   * The finding's own stored annotation is excluded: a match against
+   * itself is not a correlation with the case's data. Deterministic and
+   * local; a finding that is not stored in the case (or no backends)
+   * reports honestly rather than inventing matches.
+   * @param {string} caseId - The case the finding belongs to
+   * @param {string} annotationId - The saved finding's annotation id
+   * @returns {Promise<{
+   *   success: boolean,
+   *   caseId: string,
+   *   annotationId: string,
+   *   matches: object[],
+   *   threshold: 'any' | 'high',
+   *   error?: string,
+   *   timestamp: string
+   * }>}
+   */
+  async checkSavedFindingCorrelations(caseId, annotationId) {
+    const timestamp = new Date().toISOString();
+    const extension = this.annotationPersistence?.get?.(annotationId);
+    if (
+      !this.caseManager ||
+      !this.annotationPersistence ||
+      !extension ||
+      extension.caseId !== caseId
+    ) {
+      return {
+        success: false,
+        caseId,
+        annotationId,
+        matches: [],
+        threshold: readCorrelationGateLevel(),
+        error: 'Saved finding not found in this case.',
+        timestamp,
+      };
+    }
+    const source = `${caseId}:${annotationId}`;
+    const nodes = extractEntitiesFromAnnotation(extension, source);
+    if (!nodes.length) {
+      return {
+        success: true,
+        caseId,
+        annotationId,
+        matches: [],
+        threshold: readCorrelationGateLevel(),
+        error:
+          'This finding stores no correlatable entities, so there is ' +
+          "nothing to re-check against the case's data.",
+        timestamp,
+      };
+    }
+    const matches = correlateWithCaseStores(
+      nodes,
+      {
+        caseManager: this.caseManager,
+        annotationPersistence: this.annotationPersistence,
+      },
+      { caseId, excludeAnnotationId: annotationId },
+    );
+    return {
+      success: true,
+      caseId,
+      annotationId,
+      matches,
+      threshold: readCorrelationGateLevel(),
+      timestamp,
+    };
+  }
+
   /**
    * Clear all cached data
    */
@@ -2935,6 +3092,7 @@ export class OSINTService {
  * @property {{ enabled: true, calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [freeSources] - Opt-in free-source findings (HIBP / Gravatar / RDAP ownership), each labelled by source, with the entity graph correlating them against the vertical findings; the local-model narrative rides `withAi` (free-source kinds only, when the opt-in switch is on)
  * @property {{ enabled: true, handleChecks?: object[], peopleSearch?: object, note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [scrapers] - Scoped opt-in scraper findings (Phase 2): handle-existence checks ("scraped, unverified") for username kinds and/or one people-search lookup for correlation kinds, with the entity graph correlating them and the local-model narrative riding `withAi` (scraper kinds only, when the opt-in switch is on)
  * @property {Array<{ query: string, rationale: string, provenance: string }>} [suggestedDorks] - Pure-local dork suggestions for the investigated input (lead material, never proof); rendered as labelled findings rows whether or not the opt-in Custom Search adapter is on
+ * @property {{ attempted: boolean, threshold: 'any' | 'high', caseHasData: boolean, outcome: string, persisted: boolean, matches: object[], reason: string }} [caseCorrelation] - The case-save gate's verdict for this run (correlationGate.js): whether correlation against the case's existing stored data was attempted, the persisted bar in force, the engine's evidence-backed case matches, and the honest reason the finding was saved or withheld
  * @property {{ enabled: true, dorks: object[], calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [customSearch] - Opt-in Google Custom Search dorking findings ("Google Custom Search — indexed public result"): the dork set, the capped Custom Search API calls, the entity graph correlating the indexed result links, and the local-model narrative riding `withAi` (when the opt-in switch is on; never google.com/search)
  * @property {{ enabled: true, dorks: object[], calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [braveSearch] - Opt-in Brave Search dorking findings ("Brave Search — indexed public result"): the dork set, the capped Brave Search API calls, the entity graph correlating the indexed result links, and the local-model narrative riding `withAi` (when the opt-in switch is on; never search.brave.com HTML)
  * @property {{ enabled: true, calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] } }} [shodan] - Opt-in Shodan recon findings ("Shodan — internet-connected device data"): the capped official-API call(s), the entity graph correlating the recorded hostnames/IPs as INFRASTRUCTURE entities, and no AI narration by design (infrastructure facts are never narrated as identity evidence); when the opt-in switch is on (domain/IP vertical only; never shodan.io HTML)

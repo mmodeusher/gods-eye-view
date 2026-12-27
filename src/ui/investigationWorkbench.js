@@ -441,6 +441,11 @@ export class InvestigationWorkbench {
         // store actually carries this run's findings.
         saveTargetCaseId: caseId,
         savedToCase: await this._readBackSavedCase(caseId, result),
+        // The case-save gate's verdict for this run (correlationGate.js):
+        // the possible correlations with the case, or the honest not-added
+        // reason. The service attempts correlation for every saved run;
+        // this rides the result so the view can word it.
+        caseCorrelation: result?.caseCorrelation ?? null,
       };
       this._state.results = [entry, ...this._state.results].slice(
         0,

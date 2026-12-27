@@ -1,6 +1,7 @@
-import { h, render } from 'vue';
+import { Fragment, h, render } from 'vue';
 import { t } from '../i18n/index.js';
 import UiButton from './kit/UiButton.vue';
+import UiDialog from './kit/UiDialog.vue';
 import UiSelect from './kit/UiSelect.js';
 import { followPanelState } from './rail/panelState.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
@@ -40,6 +41,8 @@ export class AnnotationMetadataPanel {
     this._caseRenderToken = 0;
     /** @type {Function | null} — the caseManager subscription, removed on destroy. */
     this._unsubscribeCases = null;
+    /** @type {Object | null} — the open remove-finding confirmation, or null: { caseId, annotationId, input }. */
+    this._removeDialog = null;
 
     this._createElements();
   }
@@ -119,6 +122,12 @@ export class AnnotationMetadataPanel {
     inner.appendChild(content);
     this._panel.appendChild(glow);
     this._panel.appendChild(inner);
+
+    // The kit dialog host: the remove-finding confirmation renders here as
+    // one UiDialog. It stays empty while no dialog is open.
+    this._dialogHost = document.createElement('div');
+    this._dialogHost.className = 'details-dialog-host';
+    this._panel.appendChild(this._dialogHost);
 
     this._collapseBtn = header.querySelector('.panel-collapse-btn');
     // The panel root draws the state the panel chrome presents, synchronously
@@ -460,14 +469,20 @@ export class AnnotationMetadataPanel {
             : null,
         );
 
-        // The case's saved investigation findings, through the shared helper.
+        // The case's saved investigation findings, through the shared helper
+        // — with the removal control wired to this panel's own confirm
+        // dialog (the honest removal semantics are the case manager's and
+        // the annotation store's, stated in the dialog).
         render(null, this._findingsHost);
         const entries = (
           Array.isArray(savedFindings) ? savedFindings : []
         ).filter((entry) => entry?.metadata);
         if (entries.length) {
           this._findingsEmpty.style.display = 'none';
-          renderSavedFindings(this._findingsHost, entries);
+          renderSavedFindings(this._findingsHost, entries, {
+            osintService: this.osintService,
+            onRequestRemove: (entry) => this._openRemoveFindingDialog(entry),
+          });
         } else {
           this._findingsEmpty.textContent = t('No saved findings yet');
           this._findingsEmpty.style.display = 'block';
@@ -508,6 +523,121 @@ export class AnnotationMetadataPanel {
       'aria-expanded',
       String(!this._panel.classList.contains('collapsed')),
     );
+  }
+
+  /**
+   * Open the remove-finding confirmation for one saved investigation
+   * finding. The dialog states exactly what removal does — verified
+   * against caseManager.removeAnnotationFromCase and AnnotationPersistence:
+   * it unlinks the finding from the case AND deletes its stored annotation
+   * row; the workbench result stays on screen until a reload, and other
+   * cases are untouched. On confirm the case manager's membership events
+   * fire, and this panel's own subscription redraws the case's saved data
+   * (the removed finding is gone from the store).
+   * @param {Object} entry - The saved investigation annotation
+   * @private
+   */
+  _openRemoveFindingDialog(entry) {
+    this._removeDialog = {
+      caseId: entry.caseId,
+      annotationId: entry.annotationId,
+      input:
+        typeof entry.metadata?.input === 'string' ? entry.metadata.input : '',
+    };
+    this._renderRemoveDialog();
+  }
+
+  /**
+   * Draw the open remove-finding confirmation into the dialog host, or
+   * clear the host when none is open.
+   * @private
+   */
+  _renderRemoveDialog() {
+    if (!this._removeDialog) {
+      render(null, this._dialogHost);
+      return;
+    }
+    const dialog = this._removeDialog;
+    const title = t('Remove "{input}" from this case?', {
+      input: dialog.input,
+    });
+    render(
+      h(
+        UiDialog,
+        {
+          class: 'case-dialog',
+          open: true,
+          'aria-label': title,
+          style: {
+            backgroundColor: '#0a1a20',
+            color: '#e3faff',
+            border: '1px solid #397080',
+            borderRadius: '6px',
+            padding: '16px',
+            width: 'min(360px, calc(100vw - 32px))',
+          },
+          onDismiss: () => this._closeRemoveDialog(),
+          onBrowserClose: () => this._closeRemoveDialog(),
+        },
+        () => [
+          h('h2', { class: 'case-dialog__title' }, title),
+          h(
+            'p',
+            { class: 'case-dialog__remove-note' },
+            t(
+              'This unlinks the finding from the case and deletes its stored annotation. The workbench result stays on screen until you reload, and other cases are untouched.',
+            ),
+          ),
+          h(Fragment, null, [
+            h(
+              UiButton,
+              {
+                class: 'case-dialog-confirm',
+                variant: 'action',
+                tone: 'danger',
+                size: 'compact',
+                label: t('Confirm'),
+                onClick: () => this._confirmRemoveDialog(),
+              },
+              () => t('Confirm'),
+            ),
+            h(
+              UiButton,
+              {
+                class: 'case-dialog-cancel',
+                variant: 'action',
+                size: 'compact',
+                label: t('Cancel'),
+                onClick: () => this._closeRemoveDialog(),
+              },
+              () => t('Cancel'),
+            ),
+          ]),
+        ],
+      ),
+      this._dialogHost,
+    );
+  }
+
+  _closeRemoveDialog() {
+    this._removeDialog = null;
+    this._renderRemoveDialog();
+  }
+
+  /**
+   * Confirm the removal: unlink the finding from its case and delete its
+   * stored annotation (the case manager's membership events fire so the
+   * panels follow), then close the dialog.
+   * @private
+   */
+  _confirmRemoveDialog() {
+    const dialog = this._removeDialog;
+    if (!dialog || !this.caseManager) return;
+    this.caseManager.removeAnnotationFromCase(
+      dialog.caseId,
+      dialog.annotationId,
+    );
+    this._closeRemoveDialog();
   }
 
   destroy() {

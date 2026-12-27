@@ -177,6 +177,48 @@ test('investigate routes every kind through the service facade with the AI attac
   );
 });
 
+test('the case-save gate verdict rides the published result entry', async () => {
+  const caseCorrelation = {
+    attempted: true,
+    threshold: 'any',
+    caseHasData: true,
+    outcome: 'not-added-no-correlation',
+    persisted: false,
+    matches: [],
+    reason:
+      "The case's stored data shares no correlatable identifier with this finding — the hypothesis engine found no evidence-backed link, so the finding was not added to the case.",
+  };
+  const service = stubService({
+    investigation: {
+      kind: 'text',
+      handler: 'correlation',
+      input: 'Casey Morgan',
+      success: true,
+      source: 'live',
+      stub: false,
+      findings: [],
+      leads: [],
+      note: null,
+      caseCorrelation,
+      timestamp: '2026-12-24T00:00:00.000Z',
+    },
+  });
+  const workbench = new InvestigationWorkbench({ osintService: service });
+  const entry = await workbench.investigate('Casey Morgan');
+  // The owner publishes the service's gate verdict on the entry, so the view
+  // can word the honest not-added note without importing the service.
+  assert.deepEqual(entry.caseCorrelation, caseCorrelation);
+  assert.deepEqual(workbench.snapshot().results[0].caseCorrelation, caseCorrelation);
+});
+
+test('a result without a gate verdict publishes caseCorrelation as null', async () => {
+  const service = stubService();
+  const workbench = new InvestigationWorkbench({ osintService: service });
+  const entry = await workbench.investigate('+15125550123');
+  // A run the service did not gate (no case backends) honestly carries none.
+  assert.equal(entry.caseCorrelation, null);
+});
+
 test('a superseded investigation publishes nothing', async () => {
   let release;
   const gate = new Promise((resolve) => {

@@ -89,10 +89,36 @@ function onCaseSelected(caseId) {
  * Where one result's findings saved, as honest wording: the case the store
  * really carries this run's findings (read back by the owner), else the
  * honest "no active case" / "nothing saved" line. Never a claimed save.
+ *
+ * When the run was case-gated (correlationGate.js), the gate's own verdict
+ * words the line first: a correlated save, the honest bootstrap ("no stored
+ * case data to correlate against"), or the not-added note with its specific
+ * reason — a finding the engine could not evidence-backed-correlate to the
+ * case's data is never dressed up as a save.
  * @param {object} item - A published result entry
  * @returns {string | null}
  */
 function saveTargetText(item) {
+  const gate = item.caseCorrelation;
+  if (gate) {
+    if (gate.outcome === 'saved-first-finding') {
+      return t(
+        'No stored case data to correlate against — saved as the case\'s first finding',
+      );
+    }
+    if (gate.outcome === 'not-added-no-correlation') {
+      return t(
+        'Possible lead — no evidence-backed correlation with this case\'s data — not added to the case',
+      );
+    }
+    if (gate.outcome === 'not-added-below-threshold') {
+      return t(
+        'Possible lead — the case\'s data yields only correlations below the save gate — not added to the case',
+      );
+    }
+    // 'saved-correlated' and 'no-case' fall through to the read-back line:
+    // the store's own answer is the one claimed, never the verdict's.
+  }
   if (item.savedToCase) {
     return t('Saved to case: {name}', { name: item.savedToCase.name ?? '' });
   }
@@ -100,6 +126,21 @@ function saveTargetText(item) {
     return t('No active case — nothing saved');
   }
   return t('Nothing saved to this case');
+}
+
+/**
+ * The engine's evidence-backed case matches one result carries, when the
+ * run was case-gated and the engine found correlations with the case's
+ * stored data. Each match rides its own honest fields — kind, confidence
+ * tier, score, reason and the two sources it compared — never a fabricated
+ * percentage. An empty list renders nothing (the save line carries the
+ * honest verdict on its own).
+ * @param {object} item - A published result entry
+ * @returns {object[]}
+ */
+function caseMatchesOf(item) {
+  const matches = item.caseCorrelation?.matches;
+  return Array.isArray(matches) ? matches : [];
 }
 
 function onDraftInput(event) {
@@ -155,6 +196,20 @@ function sendChat() {
  */
 function formatFindingValue(value) {
   return typeof value === 'number' ? formatNumber(value) : value;
+}
+
+/**
+ * The kit badge tone for an engine confidence tier: an exact identifier
+ * match reads ok, a partial phone match warns, a name-like co-mention stays
+ * neutral — the tier's honesty, not a dressed-up claim (the tier text
+ * itself rides beside it as data).
+ * @param {string} confidence - The engine's confidence tier
+ * @returns {'ok' | 'warn' | 'neutral'}
+ */
+function confidenceTone(confidence) {
+  if (confidence === 'high') return 'ok';
+  if (confidence === 'medium') return 'warn';
+  return 'neutral';
 }
 
 /**
@@ -368,8 +423,58 @@ function nodeLabelOf(graph, id) {
           <!-- Where this run's findings saved: the case the store really
                carries them in (read back by the owner), else the honest
                "no active case" / "nothing saved" line — never a claimed
-               save (audit G10/B3 honesty). -->
+               save (audit G10/B3 honesty). A case-gated run's verdict
+               words the line first (correlationGate.js). -->
           <p class="workbench-result__save">{{ saveTargetText(item) }}</p>
+          <!-- The specific, honest reason a gated run's finding was saved
+               or withheld — the engine's own words about what the case
+               stored and what it found, never a fabricated percentage. -->
+          <p
+            v-if="
+              item.caseCorrelation?.reason &&
+              String(item.caseCorrelation.outcome).startsWith('not-added')
+            "
+            class="workbench-result__case-reason"
+          >
+            {{ item.caseCorrelation.reason }}
+          </p>
+          <!-- The possible correlations with this case, when the engine
+               found them: each match's kind, confidence tier, score,
+               reason and evidence — the engine's honest fields, rendered
+               as data (like the edges below), never an identification. -->
+          <section
+            v-if="caseMatchesOf(item).length"
+            class="workbench-correlation workbench-case-correlation"
+          >
+            <span class="workbench-section__heading">{{
+              t('Possible correlations with this case')
+            }}</span>
+            <div
+              v-for="(match, matchIndex) in caseMatchesOf(item)"
+              :key="`${item.id}-case-match-${matchIndex}`"
+              class="workbench-edge"
+            >
+              <div class="workbench-edge__meta">
+                <UiChip mono>{{ match.kind }}</UiChip>
+                <UiBadge :tone="confidenceTone(match.confidence)">{{
+                  match.confidence
+                }}</UiBadge>
+                <span class="workbench-edge__score">{{
+                  formatNumber(match.score)
+                }}</span>
+              </div>
+              <p class="workbench-edge__reason">{{ match.reason }}</p>
+              <div class="workbench-edge__evidence">
+                <span
+                  v-for="(evidence, evidenceIndex) in match.evidence"
+                  :key="evidenceIndex"
+                  class="workbench-evidence"
+                  >{{ evidence.source }} · {{ evidence.field }}:
+                  {{ evidence.value }}</span
+                >
+              </div>
+            </div>
+          </section>
           <!-- The facade's result is data: findings, summary, notes, the
                platform templates and the correlation graph render plainly,
                never translated (docs/I18N.md). -->

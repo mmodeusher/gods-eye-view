@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { t as translate } from '../i18n/index.js';
 import { CaseManager } from '../investigation/caseManager.js';
+import { AnnotationPersistence } from '../investigation/annotationPersistence.js';
 import { CaseManagementPresentation } from './caseManagementPresentation.js';
 
 /** A presentation over a case manager with a stub OSINT service. */
@@ -219,4 +220,248 @@ test("one case's saved findings never stand under another's", async (t) => {
     'the findings case shows its own saved findings',
   );
   assert.equal(caseManager.getActiveCaseId(), findingsCase.id);
+});
+
+// ── The manual correlation review + the false-positive remove control ──────────
+
+/** A saved finding carrying the gate's case matches, as the service stores it. */
+function savedWithMatches(caseId, matches) {
+  const entry = savedInvestigation(caseId);
+  entry.metadata.caseCorrelation = {
+    threshold: 'any',
+    outcome: 'saved-correlated',
+    caseHasData: true,
+    reason:
+      "The engine found an evidence-backed correlation with the case's stored data — the finding saved with its evidence.",
+    matches,
+  };
+  return entry;
+}
+
+test('a saved finding exposes its correlations for inspection', async (t) => {
+  const { presentation, caseManager } = mountPresentation(t);
+  const findingsCase = caseManager.createCase('Findings case');
+  const match = {
+    caseId: findingsCase.id,
+    caseName: 'Findings case',
+    annotationId: 'ann-1',
+    kind: 'phone',
+    label: '+13184697461',
+    matchField: 'metadata.phoneNumber',
+    matchedValue: '3184697461',
+    matchType: 'exact',
+    score: 1,
+    confidence: 'high',
+    reason: 'Identical phone in the case annotation',
+    evidence: [
+      { source: 'input', field: 'parsed.e164', value: '+13184697461' },
+      {
+        source: `${findingsCase.id}:ann-1`,
+        field: 'metadata.phoneNumber',
+        value: '3184697461',
+      },
+    ],
+  };
+  const savedFindings = [savedWithMatches(findingsCase.id, [match])];
+  presentation.osintService.getInvestigationsForCase = async (caseId) =>
+    savedFindings.filter((entry) => entry.caseId === caseId);
+
+  const panel = presentation.panel;
+  panel._listContainer
+    .querySelector('.case-item .case-item-select')
+    .click();
+  await flushResults();
+
+  const container = panel._panel.querySelector('.phone-lookup-results');
+  const reviewBtn = container.querySelector(
+    '.case-saved-finding__review-btn',
+  );
+  assert.ok(reviewBtn, 'the review control renders');
+  assert.equal(
+    reviewBtn.textContent.trim(),
+    translate('Review correlations'),
+    'the control is labelled',
+  );
+
+  // Before opening: the stored correlations are not dressed up on screen.
+  assert.ok(
+    !container.textContent.includes(
+      translate('Stored case correlations'),
+    ),
+    'the review is closed by default',
+  );
+
+  reviewBtn.click();
+  await flushResults();
+  const text = container.textContent;
+  assert.ok(
+    text.includes(translate('Stored case correlations')),
+    'opening the review draws the stored case correlations',
+  );
+  assert.ok(text.includes('high'), 'the confidence tier shows');
+  assert.ok(
+    text.includes('Identical phone in the case annotation'),
+    'the match reason shows as data',
+  );
+  assert.ok(
+    text.includes('3184697461'),
+    'the evidence the match compared shows',
+  );
+  // Banned-claim honesty: the review claims nothing beyond the stored rows.
+  for (const banned of [
+    'account confirmed',
+    'identity confirmed',
+    'is the same person',
+    'account found',
+  ]) {
+    assert.ok(!text.includes(banned), `invented claim leaked: ${banned}`);
+  }
+});
+
+test('a saved finding with no stored correlations says so honestly', async (t) => {
+  const { presentation, caseManager } = mountPresentation(t);
+  const findingsCase = caseManager.createCase('Findings case');
+  // A finding whose metadata carries no caseCorrelation and no graph edges.
+  const bare = savedInvestigation(findingsCase.id);
+  bare.metadata.correlation = { nodes: [], edges: [], pivots: [] };
+  presentation.osintService.getInvestigationsForCase = async (caseId) =>
+    [bare].filter((entry) => entry.caseId === caseId);
+
+  const panel = presentation.panel;
+  panel._listContainer
+    .querySelector('.case-item .case-item-select')
+    .click();
+  await flushResults();
+
+  const container = panel._panel.querySelector('.phone-lookup-results');
+  container.querySelector('.case-saved-finding__review-btn').click();
+  await flushResults();
+  assert.ok(
+    container.textContent.includes(
+      translate('No case correlations stored with this finding'),
+    ),
+    'the honest empty state stands in place of a claim',
+  );
+});
+
+test('removing a saved finding unlinks it, deletes its row, and spares other cases', async (t) => {
+  const caseManager = new CaseManager();
+  const annotationPersistence = new AnnotationPersistence(caseManager);
+  const findingsCase = caseManager.createCase('Findings case');
+  const otherCase = caseManager.createCase('Other case');
+
+  // One finding in each case, linked to its case.
+  annotationPersistence.persist('ann-1', {
+    caseId: findingsCase.id,
+    source: 'osint',
+    metadata: {
+      type: 'osint_investigation',
+      kind: 'phone',
+      input: '3184697461',
+      findings: [{ label: 'Number', value: '3184697461' }],
+    },
+    isPersistent: true,
+  });
+  caseManager.addAnnotationToCase(findingsCase.id, 'ann-1');
+  annotationPersistence.persist('ann-2', {
+    caseId: otherCase.id,
+    source: 'osint',
+    metadata: {
+      type: 'osint_investigation',
+      kind: 'email',
+      input: 'casey@example.com',
+      findings: [],
+    },
+    isPersistent: true,
+  });
+  caseManager.addAnnotationToCase(otherCase.id, 'ann-2');
+
+  // The service reads the case's saved findings back from the real store.
+  const osintService = {
+    getPhoneOSINTForCase: async () => [],
+    getInvestigationsForCase: async (caseId) => {
+      const out = [];
+      for (const [annotationId, extension] of annotationPersistence
+        .getAll()
+        .entries()) {
+        if (
+          extension.caseId === caseId &&
+          extension.metadata?.type === 'osint_investigation'
+        ) {
+          out.push({ annotationId, ...extension });
+        }
+      }
+      return out;
+    },
+  };
+
+  const presentation = new CaseManagementPresentation(caseManager, {
+    onCaseSelected: (c) => caseManager.setActiveCase(c.id),
+    osintService,
+  });
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  presentation.mount(host);
+  t.after(() => {
+    presentation.destroy();
+    host.remove();
+  });
+
+  const panel = presentation.panel;
+  panel._listContainer
+    .querySelector('.case-item .case-item-select')
+    .click();
+  await flushResults();
+
+  const container = panel._panel.querySelector('.phone-lookup-results');
+  const removeBtn = container.querySelector(
+    '.case-saved-finding__remove-btn',
+  );
+  assert.ok(removeBtn, 'the remove control renders');
+
+  removeBtn.click();
+  // The confirmation states exactly what removal does (verified against
+  // caseManager/annotationPersistence), honestly.
+  const dialog = panel._dialogHost;
+  assert.ok(
+    dialog.textContent.includes(
+      translate(
+        'This unlinks the finding from the case and deletes its stored annotation. The workbench result stays on screen until you reload, and other cases are untouched.',
+      ),
+    ),
+    'the dialog states the removal semantics truthfully',
+  );
+
+  dialog.querySelector('.case-dialog-confirm').click();
+
+  // The membership unlink + stored-annotation deletion (verified semantics).
+  assert.equal(
+    caseManager.getCase(findingsCase.id).annotationIds.includes('ann-1'),
+    false,
+    'the finding is unlinked from its case',
+  );
+  assert.equal(
+    annotationPersistence.get('ann-1'),
+    undefined,
+    'the stored annotation row is deleted',
+  );
+  // Other cases are untouched.
+  assert.equal(
+    caseManager.getCase(otherCase.id).annotationIds.includes('ann-2'),
+    true,
+    'the other case keeps its membership',
+  );
+  assert.ok(annotationPersistence.get('ann-2'), 'the other row is kept');
+
+  // The re-display re-fetched: the removed finding is gone from the panel,
+  // and with nothing saved the case honestly draws no saved-findings section.
+  await flushResults();
+  assert.ok(
+    !container.textContent.includes('3184697461'),
+    'the removed finding no longer re-displays',
+  );
+  assert.ok(
+    !container.textContent.includes(translate('Saved findings')),
+    'with nothing saved, no saved-findings section stands',
+  );
 });

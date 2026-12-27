@@ -1063,10 +1063,20 @@ export function extractEntitiesFromText(text, source) {
 /**
  * Collect the correlatable entities stored in a persisted annotation
  * extension: the structured phone field first, then phone/email/handle/
- * domain/IP/name tokens scanned from the free-text fields — the same
+ * domain/IP/name tokens scanned from the free-text fields and the stored
+ * raw input, then the entity graph the annotation itself saved — the same
  * candidate discipline `collectPhoneCandidates` established in Phase 3,
  * generalized across the identifier kinds. Every candidate is reported
  * verbatim; nothing is invented.
+ *
+ * A stored investigation annotation (`osint_investigation`) carries its
+ * raw `input` and — when a graph rode the save — the engine's own
+ * `correlation.nodes`. Scanning both keeps a previously saved finding
+ * correlatable against a later one (an email saved yesterday shares its
+ * identifier with the same email looked up today); candidates are
+ * deduplicated by (kind, key), the first spelling winning, the same
+ * discipline the text scanner holds. A phone annotation's structured
+ * phone fields are never touched by this.
  * @param {import('../types.js').OSINTAnnotationExtension} extension
  * @param {string} source - The annotation's source id
  * @returns {Object[]}
@@ -1099,12 +1109,57 @@ export function extractEntitiesFromAnnotation(extension, source) {
     );
   }
 
-  for (const field of ['text', 'note', 'raw', 'label']) {
+  // Everything below is deduplicated by (kind, key) against what the
+  // structured fields and the earlier scanners already produced.
+  const seen = new Set(
+    entities.map((candidate) => `${candidate.kind}:${candidate.key}`),
+  );
+  const pushDeduped = (candidate) => {
+    const id = `${candidate.kind}:${candidate.key}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    push(candidate);
+  };
+
+  for (const field of ['input', 'text', 'note', 'raw', 'label']) {
     const value = metadata[field];
     if (typeof value !== 'string') continue;
     for (const scanned of extractEntitiesFromText(value, source)) {
-      push({ ...scanned, field: `${field}:${scanned.field.split(':')[1]}` });
+      pushDeduped({
+        ...scanned,
+        field: `${field}:${scanned.field.split(':')[1]}`,
+      });
     }
+  }
+
+  // The graph the annotation saved: its nodes are the engine's own
+  // entities, reported verbatim and re-tagged with this annotation's
+  // source (the node's internal source id is not the case's evidence).
+  const storedNodes = Array.isArray(metadata.correlation?.nodes)
+    ? metadata.correlation.nodes
+    : [];
+  for (const node of storedNodes) {
+    if (
+      !node ||
+      typeof node.kind !== 'string' ||
+      typeof node.key !== 'string' ||
+      !node.key
+    ) {
+      continue;
+    }
+    pushDeduped(
+      entity({
+        kind: node.kind,
+        label: asText(node.label) || asText(node.value) || node.key,
+        key: node.key,
+        source,
+        field:
+          typeof node.field === 'string'
+            ? `correlation.nodes:${node.field}`
+            : 'correlation.nodes',
+        value: asText(node.value) || asText(node.label) || node.key,
+      }),
+    );
   }
 
   return entities;
@@ -1377,13 +1432,19 @@ export function buildEntityGraph(results, options = {}) {
  * normalized and compared key-by-key (exact/partial via
  * `comparePhoneMatchKeys`); every other kind matches on an identical
  * normalized key only. Without backends the honest answer is [].
+ *
+ * `options.excludeAnnotationId` skips one stored annotation on the case's
+ * side: re-checking a saved finding against its own stored row is a match
+ * against itself, not a correlation with the case's data, so a manual
+ * re-check passes the finding's own annotation id here.
  * @param {Object[]} nodes - The graph's entity nodes
  * @param {Object|null} caseStores - `{ caseManager, annotationPersistence }`
  * @param {Object} [options]
  * @param {string} [options.caseId] - Correlate against this case only
+ * @param {string} [options.excludeAnnotationId] - Skip this stored annotation
  * @returns {Object[]} Scored matches, deterministic order
  */
-function correlateWithCaseStores(nodes, caseStores, options = {}) {
+export function correlateWithCaseStores(nodes, caseStores, options = {}) {
   if (
     !caseStores ||
     typeof caseStores.caseManager?.getCase !== 'function' ||
@@ -1400,6 +1461,12 @@ function correlateWithCaseStores(nodes, caseStores, options = {}) {
   const matches = [];
   for (const investigationCase of cases) {
     for (const annotationId of investigationCase.annotationIds ?? []) {
+      if (
+        typeof options.excludeAnnotationId === 'string' &&
+        annotationId === options.excludeAnnotationId
+      ) {
+        continue;
+      }
       const extension = caseStores.annotationPersistence.get(annotationId);
       if (!extension) continue;
       const source = `${investigationCase.id}:${annotationId}`;
@@ -1474,4 +1541,5 @@ export default {
   extractEntitiesFromText,
   extractEntitiesFromAnnotation,
   buildEntityGraph,
+  correlateWithCaseStores,
 };

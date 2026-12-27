@@ -584,3 +584,127 @@ test('correlation never invents data beyond the saved results', async (t) => {
     assert.ok(known, `invented number leaked: ${digits}`);
   }
 });
+
+// ── The case-save gate setting + the false-positive remove control ─────────────
+
+/** A service stub carrying the persisted save-gate setting. */
+function gateStubService(t, { level = 'any' } = {}) {
+  const set = [];
+  let current = level;
+  return {
+    set,
+    getCorrelationGate: () => ({ level: current }),
+    setCorrelationGate: (config) => {
+      set.push(config);
+      if (config?.level === 'any' || config?.level === 'high') {
+        current = config.level;
+        return { ok: true, level: current };
+      }
+      return { ok: false, level: current };
+    },
+    lookupPhoneNumber: async (number) => ({
+      success: true,
+      parsed: { national: number },
+    }),
+    getPhoneOSINTForCase: async () => [],
+  };
+}
+
+test('the save-gate section offers the honest bars and persists the pick', async (t) => {
+  const osint = gateStubService(t);
+  const { panel } = mountPanel(t, { osintService: osint });
+
+  const section = panel._panel.querySelector('.case-gate-section');
+  assert.ok(section, 'the save-gate section renders');
+  assert.notEqual(section.style.display, 'none', 'it is shown with the service');
+  const select = section.querySelector('#case-gate-select');
+  assert.ok(select, 'the gate select renders');
+  const options = [...select.options].map((option) => option.value);
+  assert.deepEqual(options, ['any', 'high'], 'the two honest bars');
+  assert.equal(select.value, 'any', 'the any-evidence default is shown');
+  assert.equal(
+    section.querySelector('.case-gate-title').textContent,
+    translate('Case save gate'),
+    'the section is labelled',
+  );
+
+  // Raising the bar persists through the service, and the control reflects
+  // the level the service reports (never a stale pick).
+  select.value = 'high';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await flushPanel();
+  assert.deepEqual(osint.set, [{ level: 'high' }], 'the pick went to the service');
+  assert.equal(
+    section.querySelector('#case-gate-select').value,
+    'high',
+    'the control shows the bar the service now reports',
+  );
+});
+
+test('the save-gate section stays out of the way without the service', (t) => {
+  const { panel } = mountPanel(t);
+  const section = panel._panel.querySelector('.case-gate-section');
+  assert.ok(section, 'the section node exists');
+  assert.equal(
+    section.style.display,
+    'none',
+    'without the service that persists it, there is no bar to show',
+  );
+});
+
+test('removing a saved finding from the panel unlinks it and deletes its row', async (t) => {
+  const cm = new CaseManager();
+  const ap = new AnnotationPersistence(cm);
+  const removed = [];
+  const osint = stubService(t);
+  const { panel } = mountPanel(t, {
+    caseManager: cm,
+    osintService: osint,
+  });
+  // The presentation's re-display hook: the panel calls it after a removal.
+  panel._onFindingRemoved = () => removed.push('removed');
+
+  const c = cm.createCase('Annotated');
+  ap.persist('ann-1', {
+    caseId: c.id,
+    source: 'osint',
+    metadata: {
+      type: 'osint_investigation',
+      kind: 'phone',
+      input: '3184697461',
+      findings: [],
+    },
+    isPersistent: true,
+  });
+  cm.addAnnotationToCase(c.id, 'ann-1');
+
+  panel._openRemoveFindingDialog({
+    caseId: c.id,
+    annotationId: 'ann-1',
+    input: '3184697461',
+  });
+  const dialog = panel._dialogHost;
+  assert.ok(
+    dialog.textContent.includes(
+      translate(
+        'This unlinks the finding from the case and deletes its stored annotation. The workbench result stays on screen until you reload, and other cases are untouched.',
+      ),
+    ),
+    'the dialog states the removal semantics truthfully',
+  );
+
+  dialog.querySelector('.case-dialog-confirm').click();
+
+  assert.equal(
+    cm.getCase(c.id).annotationIds.includes('ann-1'),
+    false,
+    'the membership is unlinked',
+  );
+  assert.equal(ap.get('ann-1'), undefined, 'the stored row is deleted');
+  assert.deepEqual(removed, ['removed'], 'the owner re-display hook fired');
+  assert.equal(
+    panel._dialogHost.querySelector('.case-dialog-confirm'),
+    null,
+    'the dialog closed',
+  );
+});

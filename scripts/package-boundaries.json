@@ -7150,6 +7150,7 @@
       "src/render/cesium/bandedUpload.js",
       "src/investigation/annotationPersistence.js",
       "src/investigation/caseManager.js",
+      "src/investigation/correlationGate.js",
       "src/investigation/osint/ai/aiStatus.js",
       "src/investigation/osint/ai/localModelClient.js",
       "src/investigation/osint/ai/osintAi.js",
