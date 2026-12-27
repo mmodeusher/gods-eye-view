@@ -17,6 +17,9 @@ import { resolveCorrelationOSINT } from './osint/correlate.js';
 import { attachFreeSources } from './osint/freeSourceAdapter.js';
 import { attachScraperFindings } from './osint/scraperAdapter.js';
 import { attachCustomSearchFindings } from './osint/customSearchAdapter.js';
+import { attachBraveSearchFindings } from './osint/braveSearchAdapter.js';
+import { attachShodanFindings } from './osint/shodanAdapter.js';
+import { attachCensysFindings } from './osint/censysAdapter.js';
 import {
   createDefaultCache,
   createPhoneCacheKey,
@@ -218,6 +221,10 @@ export class OSINTResolver {
     // runs only when the service reports its switch is on, and never
     // touches google.com/search (the official Custom Search API only).
     await attachCustomSearchFindings(result, context.customSearch);
+    // Opt-in Brave Search dorking rides the cached result too: it runs only
+    // when the service reports its switch is on, and never touches the
+    // search.brave.com HTML site (the official Brave Search API only).
+    await attachBraveSearchFindings(result, context.braveSearch);
     return result;
   }
 
@@ -314,6 +321,7 @@ export class OSINTResolver {
     if (data.success === true) {
       await attachFreeSources(data, params.context?.freeSources);
       await attachCustomSearchFindings(data, params.context?.customSearch);
+      await attachBraveSearchFindings(data, params.context?.braveSearch);
     }
     return { ...data, type: params.type };
   }
@@ -333,6 +341,7 @@ export class OSINTResolver {
     if (data.success === true) {
       await attachScraperFindings(data, params.context?.scrapers);
       await attachCustomSearchFindings(data, params.context?.customSearch);
+      await attachBraveSearchFindings(data, params.context?.braveSearch);
     }
     return { ...data, type: params.type };
   }
@@ -356,6 +365,13 @@ export class OSINTResolver {
     if (data.success === true) {
       await attachFreeSources(data, params.context?.freeSources);
       await attachCustomSearchFindings(data, params.context?.customSearch);
+      await attachBraveSearchFindings(data, params.context?.braveSearch);
+      // Opt-in Shodan/Censys recon rides the domain/IP vertical only, and
+      // only when the service reports each switch is on: both speak their
+      // official JSON APIs (never HTML) and surface INFRASTRUCTURE facts —
+      // never people data, never identity evidence.
+      await attachShodanFindings(data, params.context?.shodan);
+      await attachCensysFindings(data, params.context?.censys);
     }
     return { ...data, type: params.type };
   }
@@ -397,6 +413,7 @@ export class OSINTResolver {
     if (data.success === true) {
       await attachScraperFindings(data, params.context?.scrapers);
       await attachCustomSearchFindings(data, params.context?.customSearch);
+      await attachBraveSearchFindings(data, params.context?.braveSearch);
     }
     return { ...data, type: params.type };
   }

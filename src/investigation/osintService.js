@@ -5,6 +5,13 @@
  * Coordinates between the resolver, cache, and domain modules.
  * Integrates with case management and annotation persistence.
  *
+ * The opt-in search/recon engines (Brave Search, Shodan, Censys — user
+ * decision, 2026-12-26) are configured through {@link configureEngines} /
+ * {@link getEnginesStatus} rather than an extension of
+ * {@link configureDorking}: each engine carries its own secret type and
+ * honest cap story, and a single method keeps every secret's
+ * preserve/clear semantics independent (documented at the method).
+ *
  * @module osintService
  */
 
@@ -50,6 +57,25 @@ import {
   CUSTOM_SEARCH_RESULTS_PER_QUERY,
   MAX_CUSTOM_SEARCH_QUERIES_PER_LOOKUP,
 } from './osint/customSearchAdapter.js';
+import {
+  BRAVE_SEARCH_SOURCE_LABEL,
+  BRAVE_PUBLISHED_FREE_QUERIES_PER_MONTH,
+  BRAVE_RESULTS_PER_QUERY,
+  MAX_BRAVE_QUERIES_PER_LOOKUP,
+} from './osint/braveSearchAdapter.js';
+import {
+  SHODAN_SOURCE_LABEL,
+  SHODAN_RATE_LIMIT_REQUESTS_PER_SECOND,
+  SHODAN_QUERY_CREDIT_RESULTS,
+  MAX_SHODAN_LOOKUPS_PER_LOOKUP,
+} from './osint/shodanAdapter.js';
+import {
+  CENSYS_SOURCE_LABEL,
+  CENSYS_FREE_CREDITS_PER_MONTH,
+  CENSYS_FREE_DAILY_ACTIONS,
+  CENSYS_WEBPROPERTY_PORT,
+  MAX_CENSYS_LOOKUPS_PER_LOOKUP,
+} from './osint/censysAdapter.js';
 import {
   generateDorks,
   DORKING_NOTE,
@@ -293,6 +319,94 @@ function describeFindings(kind, lookup) {
         'is lead material, never proof.',
     );
   }
+
+  // Opt-in Brave Search dorking findings are labelled "Brave Search —
+  // indexed public result" and kept visibly apart from the deterministic
+  // facts above. They render only when the adapter actually ran; the limits
+  // row states plainly the free-tier cap (as published and as revised), the
+  // official-API-only discipline, and the index-completeness caveat.
+  const braveSearch = lookup.braveSearch;
+  if (braveSearch?.enabled === true) {
+    for (const call of braveSearch.calls ?? []) {
+      const finding = describeBraveSearchCall(call);
+      if (finding) push(finding.label, finding.value);
+    }
+    push(
+      'Brave Search limits',
+      `Official Brave Search API only — this app NEVER queries the ` +
+        `search.brave.com HTML site programmatically. Free tier as ` +
+        `published: 1 query/second, up to ${BRAVE_PUBLISHED_FREE_QUERIES_PER_MONTH} ` +
+        `queries/month; third-party reporting says the free allowance has ` +
+        `since been revised (1,000 queries/month from February 2026) and ` +
+        `Brave has moved toward prepaid credits — the X-RateLimit-* ` +
+        `response headers are authoritative. At most ${MAX_BRAVE_QUERIES_PER_LOOKUP} ` +
+        `dork queries per lookup. Dorks surface what the engine has ` +
+        'INDEXED, which is incomplete and delayed. Every finding above is ' +
+        'lead material, never proof.',
+    );
+  }
+
+  // Opt-in Shodan findings are labelled "Shodan — internet-connected
+  // device data" and kept visibly apart from the deterministic facts
+  // above. They render only when the adapter actually ran; the limits row
+  // states plainly the credit/rate-limit reality and that these are
+  // INFRASTRUCTURE facts — never people data, never identity evidence.
+  const shodan = lookup.shodan;
+  if (shodan?.enabled === true) {
+    for (const call of shodan.calls ?? []) {
+      const finding = describeShodanCall(call);
+      if (finding) push(finding.label, finding.value);
+    }
+    push(
+      'Shodan limits',
+      `Official Shodan REST API only — this app NEVER queries the shodan.io ` +
+        `HTML site programmatically. Shodan surfaces INFRASTRUCTURE facts ` +
+        `(open ports, hostnames, certificates, organisation) about ` +
+        `internet-connected devices — NEVER people data; these results are ` +
+        `never identity evidence. Free API plans are credit-based ` +
+        `(1 query credit downloads up to ${SHODAN_QUERY_CREDIT_RESULTS} ` +
+        `results; a filtered search or page 2+ consumes one — a plain ` +
+        `first-page search consumes none), the billing page does not state ` +
+        `the free account's credit amount, and its help center states IP ` +
+        `host lookups may require at least a Shodan Membership. All plans ` +
+        `are rate-limited to ${SHODAN_RATE_LIMIT_REQUESTS_PER_SECOND} request ` +
+        `per second; at most ${MAX_SHODAN_LOOKUPS_PER_LOOKUP} call runs per ` +
+        'lookup. A 404 host miss is NOT proof the host does not exist. ' +
+        'Every finding above is lead material, never proof.',
+    );
+  }
+
+  // Opt-in Censys findings are labelled "Censys — internet-wide scan
+  // data" and kept visibly apart from the deterministic facts above. They
+  // render only when the adapter actually ran; the limits row states
+  // plainly the credit/concurrency reality, the free-tier endpoint limits,
+  // and that these are INFRASTRUCTURE facts — never people data, never
+  // identity evidence.
+  const censys = lookup.censys;
+  if (censys?.enabled === true) {
+    for (const call of censys.calls ?? []) {
+      const finding = describeCensysCall(call);
+      if (finding) push(finding.label, finding.value);
+    }
+    push(
+      'Censys limits',
+      `Official Censys Platform API only — this app NEVER queries the ` +
+        `censys.io HTML site programmatically, and the legacy Search API ` +
+        `v2 has been disabled for Free users. Censys surfaces ` +
+        `INFRASTRUCTURE facts (services, ports, banners, certificates, ` +
+        `hostnames, ASN) about internet-wide scan data — NEVER people ` +
+        `data; these results are never identity evidence. Free accounts ` +
+        `get ${CENSYS_FREE_CREDITS_PER_MONTH} credits per month (expiring) ` +
+        `plus ${CENSYS_FREE_DAILY_ACTIONS} free API actions per day, one ` +
+        `concurrent request, and one page of 100 results; Free users only ` +
+        `have the host/web-property/certificate LOOKUP endpoints (search is ` +
+        `paid-tier). At most ${MAX_CENSYS_LOOKUPS_PER_LOOKUP} lookup runs ` +
+        `per lookup. Web properties are keyed by hostname:port — a domain ` +
+        `is looked up on port ${CENSYS_WEBPROPERTY_PORT} only, and a 404 ` +
+        'there is NOT proof the domain has no web property. Every finding ' +
+        'above is lead material, never proof.',
+    );
+  }
   return findings;
 }
 
@@ -415,6 +529,159 @@ function describeCustomSearchCall(call) {
       (items.length > links.length ? ', …' : '') +
       ' — indexed public pages, leads not proof.',
   };
+}
+
+/**
+ * One labelled finding row for a Brave Search call, or null when the call
+ * is unrecognizable. Never embellished: a failed call reports its own note
+ * ("unavailable offline", a rejected key, a quota wall, an HTTP status); a
+ * hit reports exactly the indexed pages the API returned, source-labelled.
+ * Nothing is invented — no "account confirmed", no "identity confirmed",
+ * ever; an indexed page is a lead, not proof.
+ * @param {Object} call - Normalized Brave Search call result
+ * @returns {{ label: string, value: unknown } | null}
+ */
+function describeBraveSearchCall(call) {
+  if (!call || typeof call !== 'object') return null;
+  const label = BRAVE_SEARCH_SOURCE_LABEL;
+  if (call.ok !== true) {
+    return {
+      label,
+      value: call.note || call.error || 'lookup failed',
+    };
+  }
+  const items = Array.isArray(call.data?.items) ? call.data.items : [];
+  if (!items.length) {
+    return {
+      label,
+      value:
+        'No indexed results returned for this dork — a miss is NOT proof ' +
+        'nothing exists; indexing is incomplete and delayed.',
+    };
+  }
+  const links = items
+    .map((item) => item?.link)
+    .filter(Boolean)
+    .slice(0, 5);
+  return {
+    label,
+    value:
+      `${items.length} indexed result(s): ${links.join(', ')}` +
+      (items.length > links.length ? ', …' : '') +
+      ' — indexed public pages, leads not proof.',
+  };
+}
+
+/**
+ * One labelled finding row for a Shodan call, or null when the call is
+ * unrecognizable. Never embellished: a failed call reports its own note; a
+ * hit reports exactly the infrastructure facts Shodan recorded (ports,
+ * hostnames, organisation), source-labelled — these are internet-connected
+ * device data, NEVER people data and never identity evidence. Nothing is
+ * invented; no "owner of" claim beyond what the response actually said.
+ * @param {Object} call - Normalized Shodan call result
+ * @returns {{ label: string, value: unknown } | null}
+ */
+function describeShodanCall(call) {
+  if (!call || typeof call !== 'object') return null;
+  const label = SHODAN_SOURCE_LABEL;
+  if (call.ok !== true) {
+    return {
+      label,
+      value: call.note || call.error || 'lookup failed',
+    };
+  }
+  const host = call.data?.host;
+  if (host) {
+    const bits = [];
+    if (Array.isArray(host.ports) && host.ports.length) {
+      bits.push(
+        `${host.ports.length} port(s) recorded: ${host.ports.join(', ')}`,
+      );
+    } else {
+      bits.push('no ports recorded');
+    }
+    if (Array.isArray(host.hostnames) && host.hostnames.length) {
+      bits.push(`hostnames: ${host.hostnames.join(', ')}`);
+    }
+    if (host.org) bits.push(`org "${host.org}"`);
+    if (host.asn) bits.push(`ASN ${host.asn}`);
+    return {
+      label,
+      value: `${bits.join('; ')} — infrastructure facts, never people data; leads not proof.`,
+    };
+  }
+  const matches = Array.isArray(call.data?.matches) ? call.data.matches : [];
+  const total = call.data?.total;
+  if (matches.length) {
+    return {
+      label,
+      value:
+        `${matches.length} of ${total ?? '?'} recorded banner(s): ` +
+        matches
+          .slice(0, 5)
+          .map((match) => `${match?.ip ?? '?'}:${match?.port ?? '?'}`)
+          .join(', ') +
+        (matches.length > 5 ? ', …' : '') +
+        ' — infrastructure facts, never people data; leads not proof.',
+    };
+  }
+  return {
+    label,
+    value:
+      'No banners matched this query — a miss is NOT proof nothing exists; ' +
+      "Shodan's index is incomplete. Infrastructure facts only.",
+  };
+}
+
+/**
+ * One labelled finding row for a Censys call, or null when the call is
+ * unrecognizable. Never embellished: a failed call reports its own note; a
+ * hit reports exactly the infrastructure facts Censys recorded (services,
+ * ports, the web-property key), source-labelled — these are internet-wide
+ * scan data, NEVER people data and never identity evidence. Nothing is
+ * invented; no "owner of" claim beyond what the response actually said.
+ * @param {Object} call - Normalized Censys call result
+ * @returns {{ label: string, value: unknown } | null}
+ */
+function describeCensysCall(call) {
+  if (!call || typeof call !== 'object') return null;
+  const label = CENSYS_SOURCE_LABEL;
+  if (call.ok !== true) {
+    return {
+      label,
+      value: call.note || call.error || 'lookup failed',
+    };
+  }
+  const host = call.data?.host;
+  if (host) {
+    const services = Array.isArray(host.services) ? host.services : [];
+    return {
+      label,
+      value: services.length
+        ? `${services.length} service(s) recorded: ` +
+          services
+            .slice(0, 5)
+            .map(
+              (service) =>
+                `${service?.port ?? '?'}${service?.service_name ? `/${service.service_name}` : ''}`,
+            )
+            .join(', ') +
+          (services.length > 5 ? ', …' : '') +
+          ' — infrastructure facts, never people data; leads not proof.'
+        : 'No services recorded for this host — infrastructure facts only.',
+    };
+  }
+  const webProperty = call.data?.webProperty;
+  if (webProperty?.hostname) {
+    return {
+      label,
+      value:
+        `A web property record exists for ${webProperty.hostname}:${webProperty.port ?? '?'} ` +
+        '— infrastructure facts, never people data; leads not proof.',
+    };
+  }
+  return { label, value: 'No reading recorded — nothing fabricated.' };
 }
 
 /**
@@ -588,6 +855,40 @@ export const SCRAPERS_CONFIG_STORAGE_KEY = 'gev_osint_scrapers';
 export const DORKING_CONFIG_STORAGE_KEY = 'gev_osint_dorking';
 
 /**
+ * localStorage key holding the opt-in Brave Search configuration
+ * (`{ enabled, apiKey? }`). The Brave Search API adapter is OFF by default
+ * — user decision, 2026-12-26 — and only an explicit `{ enabled: true }`
+ * persisted here turns it on. The API key is an opt-in, user-supplied
+ * setting (the official path has no keyless mode); it is stored here and
+ * never returned by {@link OSINTService.getEnginesStatus}. Programmatic
+ * search.brave.com HTML is NEVER an option here — the Brave Search API is
+ * the only official path.
+ */
+export const BRAVE_CONFIG_STORAGE_KEY = 'gev_osint_brave';
+
+/**
+ * localStorage key holding the opt-in Shodan configuration
+ * (`{ enabled, apiKey? }`). The Shodan adapter is OFF by default — user
+ * decision, 2026-12-26 — and only an explicit `{ enabled: true }` persisted
+ * here turns it on. The API key is an opt-in, user-supplied setting; it is
+ * stored here and never returned by {@link OSINTService.getEnginesStatus}.
+ * Programmatic shodan.io HTML is NEVER an option here — the Shodan REST
+ * API is the only official path.
+ */
+export const SHODAN_CONFIG_STORAGE_KEY = 'gev_osint_shodan';
+
+/**
+ * localStorage key holding the opt-in Censys configuration
+ * (`{ enabled, pat? }`). The Censys adapter is OFF by default — user
+ * decision, 2026-12-26 — and only an explicit `{ enabled: true }` persisted
+ * here turns it on. The Personal Access Token is an opt-in, user-supplied
+ * setting; it is stored here and never returned by
+ * {@link OSINTService.getEnginesStatus}. Programmatic censys.io HTML is
+ * NEVER an option here — the Censys Platform API is the only official path.
+ */
+export const CENSYS_CONFIG_STORAGE_KEY = 'gev_osint_censys';
+
+/**
  * The resolver handlers the scoped opt-in scrapers may enrich: username
  * (handle-existence checks) and correlation (one people-search lookup for
  * the first name-like token, never bulk).
@@ -610,6 +911,15 @@ const FREE_SOURCE_HANDLERS = Object.freeze(
 const DORKING_HANDLERS = Object.freeze(
   new Set(['phone', 'email', 'username', 'domain', 'ip', 'correlation']),
 );
+
+/**
+ * The resolver handlers the Shodan/Censys recon adapters may enrich: the
+ * domain/IP vertical ONLY (`domain` and `ip` — `url` rides the domain
+ * handler but its inputs are URLs, which the adapters honestly decline) —
+ * both speak host/domain/IP queries, and any other vertical would be a
+ * guess.
+ */
+const RECON_HANDLERS = Object.freeze(new Set(['domain', 'ip']));
 
 /**
  * Read the persisted AI configuration, or null when absent/unreadable.
@@ -713,6 +1023,78 @@ function readDorkingConfig() {
     }
     if (typeof parsed.cx === 'string' && parsed.cx.trim()) {
       config.cx = parsed.cx.trim();
+    }
+    return config;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the persisted opt-in Brave Search configuration, or null when
+ * absent/unreadable. Absent means OFF: the default is honest by construction
+ * — no Brave Search call is ever made until the user opts in. The API key
+ * is a secret and is kept as-is (trimmed) when present; it is never
+ * surfaced by the status accessor.
+ * @returns {{ enabled: boolean, apiKey?: string } | null}
+ */
+function readBraveConfig() {
+  try {
+    const saved = localStorage.getItem(BRAVE_CONFIG_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const config = { enabled: parsed.enabled === true };
+    if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
+      config.apiKey = parsed.apiKey.trim();
+    }
+    return config;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the persisted opt-in Shodan configuration, or null when
+ * absent/unreadable. Absent means OFF: the default is honest by construction
+ * — no Shodan call is ever made until the user opts in. The API key is a
+ * secret and is kept as-is (trimmed) when present; it is never surfaced by
+ * the status accessor.
+ * @returns {{ enabled: boolean, apiKey?: string } | null}
+ */
+function readShodanConfig() {
+  try {
+    const saved = localStorage.getItem(SHODAN_CONFIG_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const config = { enabled: parsed.enabled === true };
+    if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
+      config.apiKey = parsed.apiKey.trim();
+    }
+    return config;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the persisted opt-in Censys configuration, or null when
+ * absent/unreadable. Absent means OFF: the default is honest by construction
+ * — no Censys call is ever made until the user opts in. The Personal Access
+ * Token is a secret and is kept as-is (trimmed) when present; it is never
+ * surfaced by the status accessor.
+ * @returns {{ enabled: boolean, pat?: string } | null}
+ */
+function readCensysConfig() {
+  try {
+    const saved = localStorage.getItem(CENSYS_CONFIG_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const config = { enabled: parsed.enabled === true };
+    if (typeof parsed.pat === 'string' && parsed.pat.trim()) {
+      config.pat = parsed.pat.trim();
     }
     return config;
   } catch {
@@ -876,6 +1258,15 @@ export class OSINTService {
     // status. Programmatic google.com/search is never an option (anti-bot-
     // walled + against Google's Terms of Service).
     this._dorkingConfig = readDorkingConfig() || { enabled: false };
+
+    // Opt-in search/recon engines (user decision, 2026-12-26): OFF by
+    // construction. Each engine has its own persisted switch and secret:
+    // Brave Search (dork queries through the official Brave Search API),
+    // Shodan and Censys (domain/IP vertical infrastructure recon through
+    // their official APIs). Absent storage means disabled for every engine.
+    this._braveConfig = readBraveConfig() || { enabled: false };
+    this._shodanConfig = readShodanConfig() || { enabled: false };
+    this._censysConfig = readCensysConfig() || { enabled: false };
 
     // Lookup statistics
     this._stats = {
@@ -1186,6 +1577,89 @@ export class OSINTService {
   }
 
   /**
+   * Turn the opt-in search/recon engines on or off, persisting each choice
+   * in its own localStorage key (`gev_osint_brave`, `gev_osint_shodan`,
+   * `gev_osint_censys`). Design decision (documented here and in each
+   * adapter's module header): a SINGLE `configureEngines` method covers the
+   * three engines rather than extending `configureDorking` — the Google
+   * dorking config carries Google-specific `apiKey`+`cx` semantics, while
+   * each engine here has its own key type (Brave/Shodan API keys, Censys
+   * Personal Access Token) and its own honest cap story; folding them into
+   * one method keeps every secret's preserve/clear semantics independent
+   * and mirrors the existing per-concern `configure*` pattern.
+   *
+   * Each engine is OFF by default and the honest resting state — nothing
+   * phones home unless this says so. Each secret is preserved across an
+   * `enabled` toggle unless a value is supplied; an explicit
+   * empty/whitespace string clears it. No secret is ever returned by
+   * {@link getEnginesStatus}.
+   *
+   * @param {Object} [config]
+   * @param {Object} [config.brave] - `{ enabled?, apiKey? }` ('' clears it)
+   * @param {Object} [config.shodan] - `{ enabled?, apiKey? }` ('' clears it)
+   * @param {Object} [config.censys] - `{ enabled?, pat? }` ('' clears it)
+   * @returns {{ brave: object, shodan: object, censys: object }} The configuration in use
+   */
+  configureEngines(config = {}) {
+    const merge = (current, next, secretKey) => {
+      // An engine not mentioned in this call is preserved as-is — the
+      // toggle is only restated when the caller says so.
+      if (!next || typeof next !== 'object') return { ...current };
+      const enabled = next.enabled === true;
+      let secret;
+      if (typeof next[secretKey] === 'string') {
+        const value = next[secretKey].trim();
+        if (value) secret = value;
+        // An explicitly empty/whitespace secret clears it.
+      } else {
+        secret = current[secretKey];
+      }
+      return { enabled, ...(secret ? { [secretKey]: secret } : {}) };
+    };
+    this._braveConfig = merge(this._braveConfig, config.brave, 'apiKey');
+    this._shodanConfig = merge(this._shodanConfig, config.shodan, 'apiKey');
+    this._censysConfig = merge(this._censysConfig, config.censys, 'pat');
+    const persist = (key, value) => {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch (error) {
+        console.warn(
+          '[OSINTService] Failed to persist engine configuration:',
+          error,
+        );
+      }
+    };
+    persist(BRAVE_CONFIG_STORAGE_KEY, this._braveConfig);
+    persist(SHODAN_CONFIG_STORAGE_KEY, this._shodanConfig);
+    persist(CENSYS_CONFIG_STORAGE_KEY, this._censysConfig);
+    return this.getEnginesStatus();
+  }
+
+  /**
+   * The opt-in engine configuration in use (a copy; mutating it changes
+   * nothing). `enabled: false` means the engine makes zero calls. Each
+   * `*Configured` flag reports whether the secret is set WITHOUT revealing
+   * it — secrets are never surfaced here.
+   * @returns {{ brave: { enabled: boolean, apiKeyConfigured: boolean }, shodan: { enabled: boolean, apiKeyConfigured: boolean }, censys: { enabled: boolean, patConfigured: boolean } }}
+   */
+  getEnginesStatus() {
+    return {
+      brave: {
+        enabled: this._braveConfig.enabled === true,
+        apiKeyConfigured: Boolean(this._braveConfig.apiKey),
+      },
+      shodan: {
+        enabled: this._shodanConfig.enabled === true,
+        apiKeyConfigured: Boolean(this._shodanConfig.apiKey),
+      },
+      censys: {
+        enabled: this._censysConfig.enabled === true,
+        patConfigured: Boolean(this._censysConfig.pat),
+      },
+    };
+  }
+
+  /**
    * Summarize one lookup result (model brief when a model answers,
    * deterministic rule summary otherwise).
    * @param {{ kind: string, result: unknown, timeoutMs?: number, signal?: AbortSignal }} request
@@ -1442,6 +1916,44 @@ export class OSINTService {
       };
     }
 
+    // The opt-in Brave Search switch gates the dork queries the verticals
+    // may run through the official Brave Search API. Absent storage means
+    // disabled, so context.braveSearch is only ever set when the user opted
+    // in; the same injected transport serves it. With the key absent, the
+    // adapter reports an honest "not queried" and makes zero network calls.
+    if (this._braveConfig.enabled === true && DORKING_HANDLERS.has(handler)) {
+      context.braveSearch = {
+        enabled: true,
+        ...(this._braveConfig.apiKey
+          ? { apiKey: this._braveConfig.apiKey }
+          : {}),
+        ...(this._aiFetchImpl ? { fetchImpl: this._aiFetchImpl } : {}),
+      };
+    }
+
+    // The opt-in Shodan/Censys switches gate the infrastructure recon the
+    // domain/IP vertical alone may run through their official APIs (never
+    // HTML). Absent storage means disabled, so context.shodan/context.censys
+    // are only ever set when the user opted in; the same injected transport
+    // serves them. With the key/token absent, the adapters report an honest
+    // "not queried" and make zero network calls.
+    if (this._shodanConfig.enabled === true && RECON_HANDLERS.has(handler)) {
+      context.shodan = {
+        enabled: true,
+        ...(this._shodanConfig.apiKey
+          ? { apiKey: this._shodanConfig.apiKey }
+          : {}),
+        ...(this._aiFetchImpl ? { fetchImpl: this._aiFetchImpl } : {}),
+      };
+    }
+    if (this._censysConfig.enabled === true && RECON_HANDLERS.has(handler)) {
+      context.censys = {
+        enabled: true,
+        ...(this._censysConfig.pat ? { pat: this._censysConfig.pat } : {}),
+        ...(this._aiFetchImpl ? { fetchImpl: this._aiFetchImpl } : {}),
+      };
+    }
+
     // The correlation vertical reads the cases' stored annotations through
     // the injected backends (the Phase-3 discipline) — but only when a
     // case is named and the backends exist. Without them the engine's case
@@ -1691,6 +2203,126 @@ export class OSINTService {
           text: narrative.text,
         };
       }
+    }
+
+    // Opt-in Brave Search dorking findings ride the result, labelled
+    // "Brave Search — indexed public result", and the existing entity
+    // engine correlates them the same way the Custom Search branch does:
+    // the additive brave-search branch extracts the domains, handles and
+    // text-scanned identifiers of the indexed result links, so they
+    // co-occurrence-link (never prove) with the identifiers in the vertical
+    // and case findings. The graph is deterministic and local, so it is
+    // always built when the adapter ran; the local-model narration rides
+    // `withAi` like every other AI attachment (heretic-policy-respecting
+    // via the AI client). Additive: a result without dorking simply omits
+    // the field.
+    if (
+      lookup.success === true &&
+      lookup.braveSearch?.enabled === true &&
+      Array.isArray(lookup.braveSearch.calls)
+    ) {
+      const braveSearchResult = {
+        type: 'brave-search',
+        input: value,
+        sourceId: 'brave-search',
+        calls: lookup.braveSearch.calls,
+        timestamp: lookup.timestamp || new Date().toISOString(),
+      };
+      const graph = this.buildEntityGraph([lookup, braveSearchResult], {
+        ...(typeof options.caseId === 'string' && options.caseId.trim()
+          ? { caseId: options.caseId.trim() }
+          : {}),
+      });
+      investigation.braveSearch = {
+        ...lookup.braveSearch,
+        correlation: {
+          nodes: graph.nodes,
+          edges: graph.edges,
+          pivots: graph.pivots,
+          caseMatches: graph.caseMatches,
+        },
+      };
+      if (options.withAi === true) {
+        const narrative = await this.correlateEntities({
+          entities: graph.nodes,
+          connections: graph.edges,
+          ...(options.timeoutMs != null
+            ? { timeoutMs: options.timeoutMs }
+            : {}),
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
+        investigation.braveSearch.narrative = {
+          ai: narrative.ai,
+          text: narrative.text,
+        };
+      }
+    }
+
+    // Opt-in Shodan/Censys recon findings ride the result, labelled
+    // "Shodan — internet-connected device data" / "Censys — internet-wide
+    // scan data", and the existing entity engine correlates them through
+    // the additive infrastructure branches: the recorded hostnames and IP
+    // addresses become correlatable entities (infrastructure adjacency,
+    // never attribution). The graph is deterministic and local, so it is
+    // always built when the adapters ran. DELIBERATELY NO AI NARRATION:
+    // these are infrastructure facts about internet-connected devices —
+    // never people data — and a model narrative over them could drift into
+    // identity language the honesty rules forbid; the deterministic graph
+    // (whose reasons already say "never attribution") is the whole story.
+    // Additive: a result without recon simply omits the field.
+    if (
+      lookup.success === true &&
+      lookup.shodan?.enabled === true &&
+      Array.isArray(lookup.shodan.calls)
+    ) {
+      const shodanResult = {
+        type: 'shodan',
+        input: value,
+        sourceId: 'shodan',
+        calls: lookup.shodan.calls,
+        timestamp: lookup.timestamp || new Date().toISOString(),
+      };
+      const graph = this.buildEntityGraph([lookup, shodanResult], {
+        ...(typeof options.caseId === 'string' && options.caseId.trim()
+          ? { caseId: options.caseId.trim() }
+          : {}),
+      });
+      investigation.shodan = {
+        ...lookup.shodan,
+        correlation: {
+          nodes: graph.nodes,
+          edges: graph.edges,
+          pivots: graph.pivots,
+          caseMatches: graph.caseMatches,
+        },
+      };
+    }
+    if (
+      lookup.success === true &&
+      lookup.censys?.enabled === true &&
+      Array.isArray(lookup.censys.calls)
+    ) {
+      const censysResult = {
+        type: 'censys',
+        input: value,
+        sourceId: 'censys',
+        calls: lookup.censys.calls,
+        timestamp: lookup.timestamp || new Date().toISOString(),
+      };
+      const graph = this.buildEntityGraph([lookup, censysResult], {
+        ...(typeof options.caseId === 'string' && options.caseId.trim()
+          ? { caseId: options.caseId.trim() }
+          : {}),
+      });
+      investigation.censys = {
+        ...lookup.censys,
+        correlation: {
+          nodes: graph.nodes,
+          edges: graph.edges,
+          pivots: graph.pivots,
+          caseMatches: graph.caseMatches,
+        },
+      };
     }
 
     // The investigation's own findings and correlation graph persist into
@@ -2304,6 +2936,9 @@ export class OSINTService {
  * @property {{ enabled: true, handleChecks?: object[], peopleSearch?: object, note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [scrapers] - Scoped opt-in scraper findings (Phase 2): handle-existence checks ("scraped, unverified") for username kinds and/or one people-search lookup for correlation kinds, with the entity graph correlating them and the local-model narrative riding `withAi` (scraper kinds only, when the opt-in switch is on)
  * @property {Array<{ query: string, rationale: string, provenance: string }>} [suggestedDorks] - Pure-local dork suggestions for the investigated input (lead material, never proof); rendered as labelled findings rows whether or not the opt-in Custom Search adapter is on
  * @property {{ enabled: true, dorks: object[], calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [customSearch] - Opt-in Google Custom Search dorking findings ("Google Custom Search — indexed public result"): the dork set, the capped Custom Search API calls, the entity graph correlating the indexed result links, and the local-model narrative riding `withAi` (when the opt-in switch is on; never google.com/search)
+ * @property {{ enabled: true, dorks: object[], calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] }, narrative?: { ai: boolean, text: string } }} [braveSearch] - Opt-in Brave Search dorking findings ("Brave Search — indexed public result"): the dork set, the capped Brave Search API calls, the entity graph correlating the indexed result links, and the local-model narrative riding `withAi` (when the opt-in switch is on; never search.brave.com HTML)
+ * @property {{ enabled: true, calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] } }} [shodan] - Opt-in Shodan recon findings ("Shodan — internet-connected device data"): the capped official-API call(s), the entity graph correlating the recorded hostnames/IPs as INFRASTRUCTURE entities, and no AI narration by design (infrastructure facts are never narrated as identity evidence); when the opt-in switch is on (domain/IP vertical only; never shodan.io HTML)
+ * @property {{ enabled: true, calls: object[], note: string, correlation?: { nodes: object[], edges: object[], pivots: object[], caseMatches: object[] } }} [censys] - Opt-in Censys recon findings ("Censys — internet-wide scan data"): the capped official-API lookup(s), the entity graph correlating the looked-up IP/web-property domain as INFRASTRUCTURE entities, and no AI narration by design (infrastructure facts are never narrated as identity evidence); when the opt-in switch is on (domain/IP vertical only; never censys.io HTML)
  * @property {string} timestamp - ISO timestamp of the investigation
  */
 

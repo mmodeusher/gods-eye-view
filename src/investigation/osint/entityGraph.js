@@ -14,7 +14,13 @@
  *   name a people-search aggregator echoed back), from an opt-in Google
  *   Custom Search finding set (`osint/customSearchAdapter.js` — the
  *   domains, handles and text-scanned identifiers of its indexed result
- *   links), or from free text / a
+ *   links), from an opt-in Brave Search finding set
+ *   (`osint/braveSearchAdapter.js` — the same indexed-link extraction),
+ *   from an opt-in Shodan finding set (`osint/shodanAdapter.js` — the
+ *   recorded hostnames and IP addresses: INFRASTRUCTURE entities only,
+ *   never people data), from an opt-in Censys finding set
+ *   (`osint/censysAdapter.js` — the looked-up IP and web-property domain:
+ *   INFRASTRUCTURE entities only), or from free text / a
  *   stored case annotation, pull out the correlatable
  *   entities: phone numbers
  *   (normalized through phone.js's Phase-3 matching key), email addresses
@@ -694,6 +700,190 @@ function extractFromResult(result, source) {
             field: `customSearch.items.text:${found.field.split(':')[1]}`,
           });
         }
+      }
+    }
+    return entities;
+  }
+
+  // Brave Search findings (osint/braveSearchAdapter.js) join the graph the
+  // same way Custom Search findings do: each indexed result link yields its
+  // registrable domain and first path segment as a handle; the title/snippet
+  // text is scanned with the free-text extractor. A miss, an offline call or
+  // an absent field yields nothing, never a guess — an indexed page is a
+  // lead, not an identity.
+  if (type === 'brave-search') {
+    const calls = Array.isArray(result.calls) ? result.calls : [];
+    for (const call of calls) {
+      if (call?.source !== 'brave-search' || call.ok !== true) continue;
+      const items = Array.isArray(call.data?.items) ? call.data.items : [];
+      for (const item of items) {
+        const link = asText(item?.link);
+        if (link) {
+          let parsed;
+          try {
+            parsed = new URL(link);
+          } catch {
+            continue;
+          }
+          const host = parsed.hostname.toLowerCase();
+          if (host) {
+            const registrable = registrableOf(host);
+            entities.push(
+              entity({
+                kind: 'domain',
+                label: registrable,
+                key: registrable,
+                source,
+                field: 'braveSearch.items.domain',
+                value: host,
+              }),
+            );
+          }
+          const segment = parsed.pathname.split('/').filter(Boolean)[0];
+          if (segment) {
+            entities.push(
+              entity({
+                kind: 'handle',
+                label: segment,
+                key: segment,
+                source,
+                field: 'braveSearch.items.handle',
+                value: segment,
+              }),
+            );
+          }
+        }
+        const scanned = extractEntitiesFromText(
+          `${asText(item?.title)} ${asText(item?.snippet)}`,
+          source,
+        );
+        for (const found of scanned) {
+          entities.push({
+            ...found,
+            field: `braveSearch.items.text:${found.field.split(':')[1]}`,
+          });
+        }
+      }
+    }
+    return entities;
+  }
+
+  // Shodan findings (osint/shodanAdapter.js) join the graph as INFRASTRUCTURE
+  // entities only: the hostnames Shodan recorded yield registrable domains,
+  // and the recorded IP addresses yield IP entities. These are internet-
+  // connected-device facts — never people data, never identity evidence; the
+  // engine's reasons already say "never attribution". A miss, an offline
+  // call or an absent field yields nothing, never a guess.
+  if (type === 'shodan') {
+    const calls = Array.isArray(result.calls) ? result.calls : [];
+    for (const call of calls) {
+      if (call?.source !== 'shodan' || call.ok !== true) continue;
+      const host = call.data?.host;
+      if (host) {
+        const ip = asText(host.ip);
+        if (ip) {
+          entities.push(
+            entity({
+              kind: 'ip',
+              label: ip,
+              key: ip,
+              source,
+              field: 'shodan.host.ip',
+              value: ip,
+            }),
+          );
+        }
+        for (const hostname of Array.isArray(host.hostnames)
+          ? host.hostnames
+          : []) {
+          const value = asText(hostname);
+          if (!value) continue;
+          const registrable = registrableOf(value.toLowerCase());
+          entities.push(
+            entity({
+              kind: 'domain',
+              label: registrable,
+              key: registrable,
+              source,
+              field: 'shodan.host.hostnames',
+              value,
+            }),
+          );
+        }
+      }
+      for (const match of Array.isArray(call.data?.matches)
+        ? call.data.matches
+        : []) {
+        const ip = asText(match?.ip);
+        if (ip) {
+          entities.push(
+            entity({
+              kind: 'ip',
+              label: ip,
+              key: ip,
+              source,
+              field: 'shodan.search.matches.ip',
+              value: ip,
+            }),
+          );
+        }
+        for (const hostname of Array.isArray(match?.hostnames)
+          ? match.hostnames
+          : []) {
+          const value = asText(hostname);
+          if (!value) continue;
+          const registrable = registrableOf(value.toLowerCase());
+          entities.push(
+            entity({
+              kind: 'domain',
+              label: registrable,
+              key: registrable,
+              source,
+              field: 'shodan.search.matches.domain',
+              value,
+            }),
+          );
+        }
+      }
+    }
+    return entities;
+  }
+
+  // Censys findings (osint/censysAdapter.js) join the graph as
+  // INFRASTRUCTURE entities only: a host lookup yields its IP entity, a
+  // web-property lookup yields its registrable domain. These are
+  // internet-wide-scan facts — never people data, never identity evidence.
+  // A miss, an offline call or an absent field yields nothing, never a guess.
+  if (type === 'censys') {
+    const calls = Array.isArray(result.calls) ? result.calls : [];
+    for (const call of calls) {
+      if (call?.source !== 'censys' || call.ok !== true) continue;
+      const ip = asText(call.data?.host?.ip);
+      if (ip) {
+        entities.push(
+          entity({
+            kind: 'ip',
+            label: ip,
+            key: ip,
+            source,
+            field: 'censys.host.ip',
+            value: ip,
+          }),
+        );
+      }
+      const hostname = asText(call.data?.webProperty?.hostname);
+      if (hostname) {
+        const registrable = registrableOf(hostname.toLowerCase());
+        entities.push(
+          entity({
+            kind: 'domain',
+            label: registrable,
+            key: registrable,
+            source,
+            field: 'censys.webproperty.domain',
+            value: hostname,
+          }),
+        );
       }
     }
     return entities;
