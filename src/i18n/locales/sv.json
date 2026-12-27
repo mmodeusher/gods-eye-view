@@ -5522,11 +5522,8 @@
   "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}",
   "DETAILS": "DETAILJER",
   "Collapse Annotation Details": "Fäll ut annoteringens detaljer",
-  "+ Add Metadata Field": "+ Lägg till metadatafält",
   "OSINT Results": "OSINT-resultat",
   "No OSINT data available": "Inga OSINT-data tillgängliga",
-  "Key": "Nyckel",
-  "Value": "Värde",
   "CASES": "ÄRENDEN",
   "Collapse Investigation Cases": "Fäll ut utredningsärenden",
   "New Case": "Nytt ärende",
@@ -5598,5 +5595,12 @@
   "Free-source findings": "Fynd från gratis källor",
   "Scraper findings": "Scraper-fynd",
   "Free-source correlation": "Korrelation från gratis källor",
-  "Scraper correlation": "Scraper-korrelation"
+  "Scraper correlation": "Scraper-korrelation",
+  "Active case": "Aktivt ärende",
+  "Select a case": "Välj ett ärende",
+  "No active case — nothing saved": "Inget aktivt ärende — ingenting sparat",
+  "No saved findings yet": "Inga sparade resultat ännu",
+  "Saved to case: {name}": "Sparat i ärende: {name}",
+  "Nothing saved to this case": "Inget sparat i detta ärende",
+  "Save to case": "Spara i ärende"
 }

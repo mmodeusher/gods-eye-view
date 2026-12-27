@@ -5337,11 +5337,8 @@
   "Details from the file · first {kept} of {count}": "文件中的詳細信息 · {count} 項中的前 {kept} 項",
   "DETAILS": "詳細信息",
   "Collapse Annotation Details": "摺疊註釋詳細信息",
-  "+ Add Metadata Field": "+ 添加元數據字段",
   "OSINT Results": "OSINT 結果",
   "No OSINT data available": "暫無 OSINT 數據",
-  "Key": "鍵",
-  "Value": "值",
   "CASES": "案件",
   "Collapse Investigation Cases": "摺疊調查案件",
   "New Case": "新建案件",
@@ -5411,5 +5408,12 @@
   "Free-source findings": "免費來源發現",
   "Scraper findings": "爬蟲發現",
   "Free-source correlation": "免費來源關聯",
-  "Scraper correlation": "爬蟲關聯"
+  "Scraper correlation": "爬蟲關聯",
+  "Active case": "當前案件",
+  "Select a case": "選擇案件",
+  "No active case — nothing saved": "沒有當前案件 — 未保存任何內容",
+  "No saved findings yet": "尚無保存的發現",
+  "Saved to case: {name}": "已保存到案件：{name}",
+  "Nothing saved to this case": "此案件未保存任何內容",
+  "Save to case": "保存到案件"
 }

@@ -5707,11 +5707,8 @@
   "Details from the file · first {kept} of {count}": "Detalhes do arquivo · os primeiros {kept} de {count}",
   "DETAILS": "DETALHES",
   "Collapse Annotation Details": "Minimizar os detalhes da anotação",
-  "+ Add Metadata Field": "+ Adicionar campo de metadados",
   "OSINT Results": "Resultados OSINT",
   "No OSINT data available": "Sem dados OSINT disponíveis",
-  "Key": "Chave",
-  "Value": "Valor",
   "CASES": "CASOS",
   "Collapse Investigation Cases": "Minimizar casos de investigação",
   "New Case": "Novo caso",
@@ -5785,5 +5782,12 @@
   "Free-source findings": "Descobertas de fontes gratuitas",
   "Scraper findings": "Descobertas de scrapers",
   "Free-source correlation": "Correlação de fontes gratuitas",
-  "Scraper correlation": "Correlação de scrapers"
+  "Scraper correlation": "Correlação de scrapers",
+  "Active case": "Caso ativo",
+  "Select a case": "Selecione um caso",
+  "No active case — nothing saved": "Nenhum caso ativo — nada salvo",
+  "No saved findings yet": "Nenhum resultado salvo ainda",
+  "Saved to case: {name}": "Salvo no caso: {name}",
+  "Nothing saved to this case": "Nada salvo neste caso",
+  "Save to case": "Salvar no caso"
 }

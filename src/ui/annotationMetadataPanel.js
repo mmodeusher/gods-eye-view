@@ -1,36 +1,45 @@
 import { h, render } from 'vue';
 import { t } from '../i18n/index.js';
 import UiButton from './kit/UiButton.vue';
+import UiSelect from './kit/UiSelect.js';
 import { followPanelState } from './rail/panelState.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { UiLifetime } from './uiLifetime.js';
 import { applicationPinia } from './vueRuntime.js';
+import { renderSavedFindings } from './caseManagementPresentation.js';
 
 /**
- * AnnotationMetadataPanel provides a UI for editing metadata of a selected annotation.
- * It is typically mounted to the right-side context rail.
+ * AnnotationMetadataPanel is the right-rail DETAILS surface. It is
+ * case-driven: it shows the active investigation case by NAME, offers the
+ * kit's case picker to switch cases, and re-displays what that case
+ * actually holds — its saved phone-lookup hits and its saved OSINT
+ * investigation findings — so the Cases ↔ Details correlation is visible
+ * instead of a dead form (audit G2/B8). The former annotation-edit form
+ * (Label / Source / free-text Case ID / key-value rows) had no data
+ * source — its `setAnnotation` populate path had no callers anywhere in
+ * the app — so it is retired rather than left on screen as dead UI. It is
+ * typically mounted to the right-side context rail.
  */
 export class AnnotationMetadataPanel {
   /**
    * @param {object} options
-   * @param {import('../../annotations/annotationEngine.js').AnnotationEngine} options.annotationEngine
-   * @param {import('../../investigation/annotationPersistence.js').AnnotationPersistence} options.annotationPersistence
    * @param {import('../../investigation/caseManager.js').CaseManager} options.caseManager
-   * @param {function} options.onMetadataChanged
    * @param {import('../../investigation/osintService.js').OSINTService} [options.osintService]
+   * @param {import('./panelChrome.js').PanelChrome} [options.panelChrome]
    */
   constructor(options) {
     const opts = options || {};
-    this.annotationEngine = opts.annotationEngine;
-    this.annotationPersistence = opts.annotationPersistence;
-    this.caseManager = opts.caseManager;
-    this.onMetadataChanged = opts.onMetadataChanged;
+    this.caseManager = opts.caseManager || null;
     this.osintService = opts.osintService || null;
     this._chrome = opts.panelChrome || null;
     this._lifetime = new UiLifetime();
     this._container = null;
-    this._form = null;
-    this._currentAnnotationId = null;
+    // Bumped on every case-state render: a saved-data read that lands after
+    // a newer selection is stale and is dropped, never drawn over the newer
+    // case's sections.
+    this._caseRenderToken = 0;
+    /** @type {Function | null} — the caseManager subscription, removed on destroy. */
+    this._unsubscribeCases = null;
 
     this._createElements();
   }
@@ -90,43 +99,27 @@ export class AnnotationMetadataPanel {
     const content = document.createElement('div');
     content.className = 'panel-content';
 
-    this._form = document.createElement('form');
-    this._form.className = 'metadata-form';
-    this._form.addEventListener('submit', (e) => this._handleSubmit(e));
+    // The case section: the active case by name, with the picker to switch.
+    const caseSection = this._createCaseSection();
+    content.appendChild(caseSection);
 
-    const labelField = this._createField('label', 'Label', 'text');
-    const sourceField = this._createField('source', 'Source', 'text');
-    const caseField = this._createField('caseId', 'Case ID', 'text');
-
-    this._form.append(labelField, sourceField, caseField);
-
-    const kvContainer = document.createElement('div');
-    kvContainer.id = 'metadata-kv-container';
-    kvContainer.className = 'metadata-kv-container';
-
-    content.append(this._form, kvContainer);
-    // The kit's button for the add-field action, rendered after the rows it
-    // adds to; its type is the kit button's default, `button`.
-    render(
-      h(UiButton, { class: 'metadata-kv-add-btn' }, () =>
-        t('+ Add Metadata Field'),
-      ),
-      content,
-    );
-
-    // OSINT results section (phone number lookup results). The section is
-    // part of the content; _createOSINTResultsSection has already pointed
-    // _osintResultsContainer at its inner results div — reassigning it to
-    // the section here would make setOSINTResults wipe the section's header.
+    // OSINT results section (the case's saved phone-lookup hits). The section
+    // is part of the content; _createOSINTResultsSection has already pointed
+    // _osintResultsContainer at its inner results div — reassigning it to the
+    // section here would make setOSINTResults wipe the section's header.
     const osintSection = this._createOSINTResultsSection();
     content.appendChild(osintSection);
+
+    // The saved-findings section: the case's stored OSINT investigation
+    // findings, drawn by the shared renderSavedFindings helper.
+    const findingsSection = this._createFindingsSection();
+    content.appendChild(findingsSection);
 
     inner.appendChild(header);
     inner.appendChild(content);
     this._panel.appendChild(glow);
     this._panel.appendChild(inner);
 
-    this._kvContainer = kvContainer;
     this._collapseBtn = header.querySelector('.panel-collapse-btn');
     // The panel root draws the state the panel chrome presents, synchronously
     // — the store-driven panels do this through vPanelState — so the toggle's
@@ -139,6 +132,81 @@ export class AnnotationMetadataPanel {
         this._panel,
       ),
     );
+  }
+
+  /**
+   * The case section: an "Active case" label over the kit's case picker (its
+   * options carry the case names, so the active case shows by name, never a
+   * UUID), with an honest empty note while no case exists.
+   * @returns {HTMLElement}
+   * @private
+   */
+  _createCaseSection() {
+    const section = document.createElement('div');
+    section.className = 'details-case-section';
+    section.style.padding = '12px';
+    section.style.borderBottom = '1px solid #397080';
+
+    const header = document.createElement('div');
+    header.className = 'details-case-header';
+    header.style.display = 'flex';
+    header.style.alignItems = 'center';
+    header.style.gap = '6px';
+    header.style.marginBottom = '8px';
+
+    const label = document.createElement('span');
+    label.className = 'details-case-label';
+    label.textContent = t('Active case');
+    label.style.fontSize = '12px';
+    label.style.fontWeight = '600';
+    label.style.color = '#e3faff';
+    label.style.letterSpacing = '0.5px';
+    header.appendChild(label);
+
+    // The picker host holds the kit UiSelect (rendered per case-state); the
+    // empty note stands in while no case exists.
+    const pickerHost = document.createElement('div');
+    pickerHost.className = 'details-case-picker';
+
+    const emptyNote = document.createElement('div');
+    emptyNote.className = 'details-case-empty';
+    emptyNote.style.fontSize = '11px';
+    emptyNote.style.color = '#8ab4c0';
+    emptyNote.style.fontStyle = 'italic';
+    emptyNote.style.display = 'none';
+
+    section.append(header, pickerHost, emptyNote);
+    this._casePickerHost = pickerHost;
+    this._caseEmptyNote = emptyNote;
+    return section;
+  }
+
+  /**
+   * The saved-findings section: a container the shared renderSavedFindings
+   * helper draws the case's stored investigation findings into, with an
+   * honest empty note of its own.
+   * @returns {HTMLElement}
+   * @private
+   */
+  _createFindingsSection() {
+    const section = document.createElement('div');
+    section.className = 'details-findings-section';
+    section.style.marginTop = '12px';
+
+    const host = document.createElement('div');
+    host.className = 'details-findings-host';
+
+    const emptyNote = document.createElement('div');
+    emptyNote.className = 'details-findings-empty';
+    emptyNote.style.fontSize = '11px';
+    emptyNote.style.color = '#8ab4c0';
+    emptyNote.style.fontStyle = 'italic';
+    emptyNote.style.display = 'none';
+
+    section.append(host, emptyNote);
+    this._findingsHost = host;
+    this._findingsEmpty = emptyNote;
+    return section;
   }
 
   /**
@@ -275,97 +343,161 @@ export class AnnotationMetadataPanel {
     this._osintResultsContainer.innerHTML = html;
   }
 
-  _createField(name, labelText, type) {
-    const wrapper = document.createElement('div');
-    wrapper.className = 'field-row';
-    wrapper.style.marginBottom = '8px';
-
-    const label = document.createElement('label');
-    label.textContent = labelText;
-    label.style.display = 'block';
-    label.style.fontSize = '11px';
-    label.style.color = '#668899';
-
-    // The kit has no field control (docs/VUE-MIGRATION.md names the native
-    // text inputs the kit leaves), so the input is an h('input') rendered
-    // into the row after its label, as the kit's own UiSlider builds one.
-    wrapper.append(label);
-    render(
-      h('input', {
-        type,
-        name,
-        style: {
-          width: '100%',
-          padding: '4px',
-          backgroundColor: '#10242e',
-          color: '#e3faff',
-          border: '1px solid #397080',
-          boxSizing: 'border-box',
-        },
-      }),
-      wrapper,
-    );
-    return wrapper;
-  }
-
-  _addKvRow(key = '', value = '') {
-    const row = document.createElement('div');
-    row.className = 'metadata-kv-row';
-    row.style.display = 'flex';
-    row.style.gap = '4px';
-    row.style.marginBottom = '4px';
-
-    // The kit has no field control, so the two inputs are h('input')s and the
-    // row's remove action the kit's button, rendered into the row in order.
-    const KeyValRow = {
-      render: () => [
-        h('input', {
-          name: 'kv-key',
-          placeholder: t('Key'),
-          value: key,
-          style: {
-            width: '40%',
-            padding: '4px',
-            backgroundColor: '#10242e',
-            color: '#e3faff',
-            border: '1px solid #397080',
-            boxSizing: 'border-box',
-          },
-        }),
-        h('input', {
-          name: 'kv-value',
-          placeholder: t('Value'),
-          value,
-          style: {
-            width: '50%',
-            padding: '4px',
-            backgroundColor: '#10242e',
-            color: '#e3faff',
-            border: '1px solid #397080',
-            boxSizing: 'border-box',
-          },
-        }),
-        h(
-          UiButton,
-          {
-            style: { width: '10%', cursor: 'pointer' },
-            onClick: () => row.remove(),
-          },
-          () => '×',
-        ),
-      ],
-    };
-    render(h(KeyValRow), row);
-
-    this._kvContainer.appendChild(row);
-  }
-
   mount(container) {
     this._container = container;
     this._container.appendChild(this._panel);
 
     // Trigger PanelChrome to discover the new collapse button
     this._chrome?.refresh();
+
+    // Follow the case store: every case change (create, delete, activate, a
+    // new saved annotation) redraws the picker and the case's saved data. The
+    // subscription is kept so destroy() can remove it.
+    if (this.caseManager) {
+      this._unsubscribeCases = this.caseManager.subscribe((state) => {
+        this._renderCaseState(state);
+      });
+    } else {
+      this._renderCaseState({ cases: [], activeCaseId: null });
+    }
+  }
+
+  /**
+   * Draw the case picker (or its empty note) and the active case's saved
+   * data. A pick switches the active case through the case manager, the same
+   * path a CASES row takes, so both surfaces stay in step.
+   * @param {{ cases?: object[], activeCaseId?: string | null }} state
+   * @private
+   */
+  _renderCaseState(state) {
+    const cases = Array.isArray(state?.cases) ? state.cases : [];
+    const activeCaseId =
+      typeof state?.activeCaseId === 'string' ? state.activeCaseId : null;
+    const token = ++this._caseRenderToken;
+
+    if (!cases.length) {
+      // No cases: the picker has nothing to offer; say so plainly.
+      render(null, this._casePickerHost);
+      this._caseEmptyNote.textContent = t(
+        'No cases yet — create one to start investigating',
+      );
+      this._caseEmptyNote.style.display = 'block';
+    } else {
+      this._caseEmptyNote.style.display = 'none';
+      const options = cases.map((c) => ({ value: c.id, label: c.name }));
+      // With cases but none active, a placeholder stands in rather than
+      // letting the select default to (and imply) a case that is not active.
+      if (!activeCaseId) {
+        options.unshift({ value: '', label: t('Select a case') });
+      }
+      render(
+        h(UiSelect, {
+          options,
+          modelValue: activeCaseId ?? '',
+          'aria-label': t('Active case'),
+          style: { width: '100%' },
+          'onUpdate:modelValue': (id) => this._chooseCase(id),
+        }),
+        this._casePickerHost,
+      );
+    }
+
+    this._renderCaseFindings(activeCaseId, token);
+  }
+
+  /**
+   * Draw the active case's saved data into the OSINT-results and saved-findings
+   * sections, or an honest empty state. Reads that land after a newer case
+   * selection are dropped (the token guard), never drawn over the newer case.
+   * @param {string | null} activeCaseId
+   * @param {number} token
+   * @private
+   */
+  _renderCaseFindings(activeCaseId, token) {
+    if (!activeCaseId) {
+      this.setOSINTResults(null);
+      render(null, this._findingsHost);
+      this._findingsEmpty.textContent = t('No active case — nothing saved');
+      this._findingsEmpty.style.display = 'block';
+      return;
+    }
+    if (!this.osintService) {
+      // Without the service there is nothing to read back; say so honestly.
+      this.setOSINTResults(null);
+      render(null, this._findingsHost);
+      this._findingsEmpty.textContent = t('No saved findings yet');
+      this._findingsEmpty.style.display = 'block';
+      return;
+    }
+
+    const phoneFetch =
+      typeof this.osintService.getPhoneOSINTForCase === 'function'
+        ? this.osintService.getPhoneOSINTForCase(activeCaseId)
+        : Promise.resolve([]);
+    const findingsFetch =
+      typeof this.osintService.getInvestigationsForCase === 'function'
+        ? this.osintService.getInvestigationsForCase(activeCaseId)
+        : Promise.resolve([]);
+
+    Promise.all([phoneFetch, findingsFetch])
+      .then(([phoneHits, savedFindings]) => {
+        // Stale guard: a newer case was selected while these reads were open.
+        if (token !== this._caseRenderToken) return;
+
+        // The case's newest saved phone hit, through the existing renderer.
+        const hits = Array.isArray(phoneHits) ? phoneHits : [];
+        const latest = hits[hits.length - 1]?.metadata;
+        this.setOSINTResults(
+          latest
+            ? {
+                success: true,
+                phoneNumber: latest.phoneNumber,
+                parsed: latest.parsed,
+                geolocation: latest.geolocation,
+                carrier: latest.carrier,
+                timestamp: latest.timestamp,
+              }
+            : null,
+        );
+
+        // The case's saved investigation findings, through the shared helper.
+        render(null, this._findingsHost);
+        const entries = (
+          Array.isArray(savedFindings) ? savedFindings : []
+        ).filter((entry) => entry?.metadata);
+        if (entries.length) {
+          this._findingsEmpty.style.display = 'none';
+          renderSavedFindings(this._findingsHost, entries);
+        } else {
+          this._findingsEmpty.textContent = t('No saved findings yet');
+          this._findingsEmpty.style.display = 'block';
+        }
+      })
+      .catch(() => {
+        // A failed read leaves the honest empty states standing.
+        if (token !== this._caseRenderToken) return;
+        this.setOSINTResults(null);
+        render(null, this._findingsHost);
+        this._findingsEmpty.textContent = t('No saved findings yet');
+        this._findingsEmpty.style.display = 'block';
+      });
+  }
+
+  /**
+   * Switch the active case through the case manager — the same path a CASES
+   * row takes — and announce the selection so the CASES panel re-displays the
+   * new case's saved data. A placeholder pick ('') changes nothing.
+   * @param {string} id
+   * @private
+   */
+  _chooseCase(id) {
+    if (!id || !this.caseManager) return;
+    const caseData = this.caseManager.getCase(id);
+    if (!caseData) return;
+    this.caseManager.setActiveCase(id);
+    window.dispatchEvent(
+      new CustomEvent('case:selected', { detail: caseData }),
+    );
   }
 
   _refreshTogglePanel() {
@@ -378,67 +510,9 @@ export class AnnotationMetadataPanel {
     );
   }
 
-  setAnnotation(annotation) {
-    if (this._currentAnnotationId === annotation.id) return;
-    this._currentAnnotationId = annotation.id;
-    this._panel.classList.remove('collapsed');
-
-    this._form.reset();
-    const ext = annotation.extension || {};
-
-    this._form.querySelector('[name="label"]').value = annotation.label || '';
-    this._form.querySelector('[name="source"]').value = ext.source || '';
-    this._form.querySelector('[name="caseId"]').value = ext.caseId || '';
-
-    this._kvContainer.innerHTML = '';
-    if (ext.metadata) {
-      for (const [k, v] of Object.entries(ext.metadata)) {
-        this._addKvRow(k, String(v));
-      }
-    }
-
-    // Check for OSINT phone data in annotation metadata
-    if (ext.metadata?.type === 'phone_osint') {
-      this.setOSINTResults({
-        success: true,
-        phoneNumber: ext.metadata.phoneNumber,
-        parsed: ext.metadata.parsed,
-        geolocation: ext.metadata.geolocation,
-        carrier: ext.metadata.carrier,
-        tollFree: ext.metadata.tollFree || false,
-        premiumRate: ext.metadata.premiumRate || false,
-        timestamp: ext.metadata.timestamp,
-      });
-    } else {
-      this.setOSINTResults(null);
-    }
-  }
-
-  _handleSubmit(event) {
-    event.preventDefault();
-    if (!this._currentAnnotationId) return;
-
-    const formData = new FormData(this._form);
-    const extension = {
-      source: formData.get('source') || undefined,
-      caseId: formData.get('caseId') || undefined,
-      metadata: {},
-    };
-
-    // Reconstruct custom metadata
-    const kvRows = this._kvContainer.querySelectorAll('.metadata-kv-row');
-    for (const row of kvRows) {
-      const k = row.querySelector('[name="kv-key"]').value.trim();
-      const v = row.querySelector('[name="kv-value"]').value.trim();
-      if (k) extension.metadata[k] = v;
-    }
-
-    // In a real app, we would call annotationEngine.updateAnnotation(...)
-    // For now, we just trigger the callback.
-    this.onMetadataChanged(this._currentAnnotationId, extension);
-  }
-
   destroy() {
+    this._unsubscribeCases?.();
+    this._unsubscribeCases = null;
     this._panel.remove();
     this._lifetime.destroy();
   }

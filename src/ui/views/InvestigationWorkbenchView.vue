@@ -7,6 +7,7 @@ import UiBadge from '../kit/UiBadge.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiChip from '../kit/UiChip.vue';
 import UiEmpty from '../kit/UiEmpty.vue';
+import UiSelect from '../kit/UiSelect.js';
 import UiSwitch from '../kit/UiSwitch.vue';
 import { useInvestigationStore } from '../stores/investigation.js';
 
@@ -58,6 +59,48 @@ const draft = computed(() => view.value?.draft ?? '');
 const networkEnabled = computed(
   () => view.value?.network?.enabled ?? false,
 );
+
+// The case linkage (audit G10/B3): the picker's options and the case the
+// findings save into. The owner publishes both from the case store, so the
+// picker never offers a stale case and the save-target line names the case
+// the store really holds.
+const cases = computed(() => view.value?.cases ?? []);
+const activeCaseId = computed(() => view.value?.activeCaseId ?? null);
+/**
+ * The picker's options. With cases but none active, a placeholder stands in
+ * rather than letting the select default to (and imply) a case that is not
+ * active — the same honesty the DETAILS picker gives.
+ */
+const caseOptions = computed(() => {
+  const options = cases.value.map((c) => ({ value: c.id, label: c.name }));
+  if (!activeCaseId.value && options.length) {
+    options.unshift({ value: '', label: t('Select a case') });
+  }
+  return options;
+});
+
+/** The picker's chosen case becomes the active case (the owner switches it). */
+function onCaseSelected(caseId) {
+  if (!caseId) return;
+  owner.value?.setSelectedCase(caseId);
+}
+
+/**
+ * Where one result's findings saved, as honest wording: the case the store
+ * really carries this run's findings (read back by the owner), else the
+ * honest "no active case" / "nothing saved" line. Never a claimed save.
+ * @param {object} item - A published result entry
+ * @returns {string | null}
+ */
+function saveTargetText(item) {
+  if (item.savedToCase) {
+    return t('Saved to case: {name}', { name: item.savedToCase.name ?? '' });
+  }
+  if (!item.saveTargetCaseId) {
+    return t('No active case — nothing saved');
+  }
+  return t('Nothing saved to this case');
+}
 
 function onDraftInput(event) {
   owner.value?.setDraft(event.target.value);
@@ -249,6 +292,27 @@ function nodeLabelOf(graph, id) {
         </span>
       </div>
 
+      <!-- The case linkage (audit G10/B3): the picker names the case the
+           findings save into; the owner switches it through the case store,
+           so CASES and the workbench never disagree. With no case the honest
+           empty line stands in place of the picker. -->
+      <div class="workbench-case">
+        <label id="workbench-case-label" for="workbench-case-select">{{
+          t('Save to case')
+        }}</label>
+        <UiSelect
+          v-if="cases.length"
+          id="workbench-case-select"
+          class="workbench-case__select"
+          :options="caseOptions"
+          :model-value="activeCaseId ?? ''"
+          @update:model-value="onCaseSelected"
+        />
+        <span v-else class="workbench-case__empty">{{
+          t('No cases yet — create one to start investigating')
+        }}</span>
+      </div>
+
       <div class="workbench-investigate">
         <input
           class="gev-field workbench-investigate__field"
@@ -301,6 +365,11 @@ function nodeLabelOf(graph, id) {
             <UiBadge mono>{{ item.kind }}</UiBadge>
             <span class="workbench-result__input">{{ item.input }}</span>
           </header>
+          <!-- Where this run's findings saved: the case the store really
+               carries them in (read back by the owner), else the honest
+               "no active case" / "nothing saved" line — never a claimed
+               save (audit G10/B3 honesty). -->
+          <p class="workbench-result__save">{{ saveTargetText(item) }}</p>
           <!-- The facade's result is data: findings, summary, notes, the
                platform templates and the correlation graph render plainly,
                never translated (docs/I18N.md). -->

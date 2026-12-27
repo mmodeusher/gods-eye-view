@@ -478,13 +478,11 @@ export class CaseManagementPanel {
         );
         this._phoneStatus.style.color = '#4ade80';
 
-        // Emit event for DETAILS panel to refresh OSINT data
-        window.dispatchEvent(
-          new CustomEvent('osint:phone-lookup-complete', { detail: result }),
-        );
-
-        // Also dispatch case update event to refresh case list
-        window.dispatchEvent(new CustomEvent('case:updated'));
+        // The case list, the CASES re-display and the DETAILS panel all follow
+        // the case store's subscription (the save path above notified it), so
+        // no window event is dispatched here — the old
+        // `osint:phone-lookup-complete` / `case:updated` events had no
+        // listeners and were aspirational (audit G2).
       } else {
         console.error('[CaseManagementPanel] Lookup failed:', result.error);
         this._phoneStatus.textContent = t('Lookup failed: {error}', {

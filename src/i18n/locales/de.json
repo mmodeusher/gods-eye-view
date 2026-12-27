@@ -5522,11 +5522,8 @@
   "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}",
   "DETAILS": "DETAILS",
   "Collapse Annotation Details": "Detailangaben zuklappen",
-  "+ Add Metadata Field": "+ Metadata-Feld hinzufügen",
   "OSINT Results": "OSINT-Ergebnisse",
   "No OSINT data available": "Keine OSINT-Daten verfügbar",
-  "Key": "Schlüssel",
-  "Value": "Wert",
   "CASES": "FÄLLE",
   "Collapse Investigation Cases": "Untersuchungsfälle zuklappen",
   "New Case": "Neuer Fall",
@@ -5598,5 +5595,12 @@
   "Free-source findings": "Befunde aus kostenlosen Quellen",
   "Scraper findings": "Scraper-Befunde",
   "Free-source correlation": "Korrelation aus kostenlosen Quellen",
-  "Scraper correlation": "Scraper-Korrelation"
+  "Scraper correlation": "Scraper-Korrelation",
+  "Active case": "Aktiver Fall",
+  "Select a case": "Fall auswählen",
+  "No active case — nothing saved": "Kein aktiver Fall — nichts gespeichert",
+  "No saved findings yet": "Noch keine gespeicherten Ergebnisse",
+  "Saved to case: {name}": "Gespeichert in Fall: {name}",
+  "Nothing saved to this case": "Nichts in diesem Fall gespeichert",
+  "Save to case": "In Fall speichern"
 }

@@ -590,23 +590,26 @@ export function createApplicationTools({
 
   // AI investigation workbench: the owner publishes its state to the
   // investigation store and answers the view's actions; the registered view
-  // teleports the panel into the left stack (mounted before this runs).
+  // teleports the panel into the left stack (mounted before this runs). The
+  // case manager lets the workbench show and switch the case its findings
+  // save into (the visible Cases ↔ workbench linkage, audit G10/B3).
   const investigationStore = useInvestigationStore(applicationPinia());
   const investigationWorkbench = new InvestigationWorkbench({
     osintService,
+    caseManager,
     publish: (view) => investigationStore.publish(view),
   });
   investigationStore.connect(investigationWorkbench);
-  defer(() => investigationStore.connect(null));
+  defer(() => {
+    investigationStore.connect(null);
+    investigationWorkbench.destroy?.();
+  });
 
-  // Create AnnotationMetadataPanel with proper options object
+  // The DETAILS panel is case-driven: it shows the active case by name, a
+  // picker to switch, and the case's saved findings (audit G2/B8). The
+  // former annotation-edit form and its console-only callback are retired.
   const annotationMetadataPanel = new AnnotationMetadataPanel({
-    annotationEngine: annotations,
-    annotationPersistence: annotationPersistence,
     caseManager: caseManager,
-    onMetadataChanged: (annotationId, extension) => {
-      console.log('Metadata changed for annotation:', annotationId, extension);
-    },
     panelChrome: styleManager.panelChrome,
     osintService,
   });

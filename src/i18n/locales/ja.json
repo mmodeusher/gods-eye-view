@@ -5337,11 +5337,8 @@
   "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
   "DETAILS": "詳細",
   "Collapse Annotation Details": "注釈の詳細を折りたたむ",
-  "+ Add Metadata Field": "+ メタデータ項目を追加",
   "OSINT Results": "OSINT 結果",
   "No OSINT data available": "OSINT データはありません",
-  "Key": "キー",
-  "Value": "値",
   "CASES": "事件",
   "Collapse Investigation Cases": "調査ケースを折りたたむ",
   "New Case": "新しいケース",
@@ -5411,5 +5408,12 @@
   "Free-source findings": "フリーソースの発見事項",
   "Scraper findings": "スクレイパーの発見事項",
   "Free-source correlation": "フリーソースとの相関",
-  "Scraper correlation": "スクレイパーとの相関"
+  "Scraper correlation": "スクレイパーとの相関",
+  "Active case": "アクティブなケース",
+  "Select a case": "ケースを選択",
+  "No active case — nothing saved": "アクティブなケースがありません — 何も保存されていません",
+  "No saved findings yet": "保存された調査結果はまだありません",
+  "Saved to case: {name}": "ケースに保存しました: {name}",
+  "Nothing saved to this case": "このケースには何も保存されていません",
+  "Save to case": "ケースに保存"
 }

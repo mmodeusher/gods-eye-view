@@ -5892,11 +5892,8 @@
   "Details from the file · first {kept} of {count}": "Сведения из файла · первые {kept} из {count}",
   "DETAILS": "ПОДРОБНОСТИ",
   "Collapse Annotation Details": "Свернуть подробности аннотации",
-  "+ Add Metadata Field": "+ Добавить поле метаданных",
   "OSINT Results": "Результаты OSINT",
   "No OSINT data available": "Нет данных OSINT",
-  "Key": "Ключ",
-  "Value": "Значение",
   "CASES": "ДЕЛА",
   "Collapse Investigation Cases": "Свернуть дела расследования",
   "New Case": "Новое дело",
@@ -5972,5 +5969,12 @@
   "Free-source findings": "Находки из бесплатных источников",
   "Scraper findings": "Находки скраперов",
   "Free-source correlation": "Корреляция по бесплатным источникам",
-  "Scraper correlation": "Корреляция скраперов"
+  "Scraper correlation": "Корреляция скраперов",
+  "Active case": "Активное дело",
+  "Select a case": "Выберите дело",
+  "No active case — nothing saved": "Нет активного дела — ничего не сохранено",
+  "No saved findings yet": "Сохранённых результатов пока нет",
+  "Saved to case: {name}": "Сохранено в дело: {name}",
+  "Nothing saved to this case": "В это дело ничего не сохранено",
+  "Save to case": "Сохранить в дело"
 }

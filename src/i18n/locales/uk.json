@@ -5892,11 +5892,8 @@
   "Details from the file · first {kept} of {count}": "Відомості з файлу · перші {kept} з {count}",
   "DETAILS": "ДЕТАЛІ",
   "Collapse Annotation Details": "Згорнути подробиці анотації",
-  "+ Add Metadata Field": "+ Додати поле метаданих",
   "OSINT Results": "Результати OSINT",
   "No OSINT data available": "Немає даних OSINT",
-  "Key": "Ключ",
-  "Value": "Значення",
   "CASES": "СПРАВИ",
   "Collapse Investigation Cases": "Згорнути справи розслідування",
   "New Case": "Нова справа",
@@ -5972,5 +5969,12 @@
   "Free-source findings": "Знахідки з безкоштовних джерел",
   "Scraper findings": "Знахідки скраперів",
   "Free-source correlation": "Кореляція за безкоштовними джерелами",
-  "Scraper correlation": "Кореляція скраперів"
+  "Scraper correlation": "Кореляція скраперів",
+  "Active case": "Активна справа",
+  "Select a case": "Оберіть справу",
+  "No active case — nothing saved": "Немає активної справи — нічого не збережено",
+  "No saved findings yet": "Збережених результатів поки немає",
+  "Saved to case: {name}": "Збережено у справу: {name}",
+  "Nothing saved to this case": "У цю справу нічого не збережено",
+  "Save to case": "Зберегти у справу"
 }

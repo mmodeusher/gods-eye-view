@@ -5707,11 +5707,8 @@
   "Details from the file · first {kept} of {count}": "פרטים מהקובץ · {kept} הראשונים מתוך {count}",
   "DETAILS": "פרטים",
   "Collapse Annotation Details": "כווץ פרטי ההערה",
-  "+ Add Metadata Field": "+ הוסף שדה מטא־נתונים",
   "OSINT Results": "תוצאות OSINT",
   "No OSINT data available": "אין נתוני OSINT זמינים",
-  "Key": "מפתח",
-  "Value": "ערך",
   "CASES": "תיקים",
   "Collapse Investigation Cases": "כווץ תיקי חקירה",
   "New Case": "תיק חדש",
@@ -5785,5 +5782,12 @@
   "Free-source findings": "ממצאי מקורות חינמיים",
   "Scraper findings": "ממצאי הסורקים",
   "Free-source correlation": "קורלציה של מקורות חינמיים",
-  "Scraper correlation": "קורלציית הסורקים"
+  "Scraper correlation": "קורלציית הסורקים",
+  "Active case": "התיק הפעיל",
+  "Select a case": "בחר תיק",
+  "No active case — nothing saved": "אין תיק פעיל — לא נשמר דבר",
+  "No saved findings yet": "אין עדיין ממצאים שמורים",
+  "Saved to case: {name}": "נשמר בתיק: {name}",
+  "Nothing saved to this case": "לא נשמר דבר בתיק זה",
+  "Save to case": "שמור בתיק"
 }

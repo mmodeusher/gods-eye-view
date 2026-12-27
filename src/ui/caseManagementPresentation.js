@@ -5,6 +5,114 @@ import UiBadge from './kit/UiBadge.vue';
 import UiChip from './kit/UiChip.vue';
 import { governorRequestRender } from '../renderGovernor.js';
 
+/**
+ * Draw a case's saved investigation findings — the free-source, scraper
+ * and entity-graph rows {@link OSINTService.getInvestigationsForCase}
+ * returns — into `container`. Only the stored rows are drawn, exactly as
+ * they were labelled, so one case's findings never stand under another's
+ * and nothing here is dressed up: the kind badges the input, the rows
+ * carry their source labels, the honest limits rows ride with them, and
+ * the correlation is counted, never claimed. A case with nothing saved
+ * draws nothing (the caller owns the honest empty state).
+ *
+ * Shared by the CASES panel's re-display and the DETAILS panel's case
+ * view, so the two never drift into duplicate renderers (audit G2/B8).
+ * @param {HTMLElement} container - Where to draw the findings
+ * @param {Object[]} saved - The case's saved investigation annotations
+ */
+export function renderSavedFindings(container, saved) {
+  const entries = (Array.isArray(saved) ? saved : []).filter(
+    (entry) => entry?.metadata,
+  );
+  if (!entries.length) return;
+
+  const section = document.createElement('div');
+  section.className = 'case-saved-findings';
+  container.appendChild(section);
+
+  /** One correlation count as a kit chip with its number beside it. */
+  const correlationItem = (label, count) =>
+    h('span', { class: 'case-saved-finding__correlation-item' }, [
+      h(UiChip, null, () => label),
+      h('span', { class: 'case-saved-finding__count' }, formatNumber(count)),
+    ]);
+
+  const SavedFindings = {
+    render: () => [
+      h('div', { class: 'case-saved-findings__heading' }, t('Saved findings')),
+      ...entries.map((entry) => {
+        const metadata = entry.metadata;
+        const findings = Array.isArray(metadata.findings)
+          ? metadata.findings
+          : [];
+        const correlation = metadata.correlation ?? null;
+        return h(
+          'div',
+          { class: 'case-saved-finding', key: entry.annotationId },
+          [
+            h('div', { class: 'case-saved-finding__head' }, [
+              h(UiBadge, { mono: true }, () => metadata.kind ?? 'unknown'),
+              h(
+                'span',
+                { class: 'case-saved-finding__input' },
+                typeof metadata.input === 'string' ? metadata.input : '',
+              ),
+              ...(metadata.timestamp
+                ? [
+                    h(
+                      'span',
+                      { class: 'case-saved-finding__time' },
+                      new Date(metadata.timestamp).toLocaleString(),
+                    ),
+                  ]
+                : []),
+            ]),
+            ...findings.map((finding, index) =>
+              h(
+                'div',
+                {
+                  class: 'case-saved-finding__row',
+                  key: `${entry.annotationId}-finding-${index}`,
+                },
+                [
+                  h(
+                    'span',
+                    { class: 'case-saved-finding__label' },
+                    typeof finding?.label === 'string' ? finding.label : '',
+                  ),
+                  h(
+                    'span',
+                    { class: 'case-saved-finding__value' },
+                    typeof finding?.value === 'number'
+                      ? formatNumber(finding.value)
+                      : String(finding?.value ?? ''),
+                  ),
+                ],
+              ),
+            ),
+            ...(correlation
+              ? [
+                  h('div', { class: 'case-saved-finding__correlation' }, [
+                    correlationItem(
+                      t('Entities'),
+                      correlation.nodes?.length ?? 0,
+                    ),
+                    correlationItem(t('Edges'), correlation.edges?.length ?? 0),
+                    correlationItem(
+                      t('Ranked pivots'),
+                      correlation.pivots?.length ?? 0,
+                    ),
+                  ]),
+                ]
+              : []),
+          ],
+        );
+      }),
+    ],
+  };
+  render(h(SavedFindings), section);
+}
+
 /** Own the case management panel and application reactions to lifecycle activity. */
 export class CaseManagementPresentation {
   /**
@@ -272,116 +380,15 @@ export class CaseManagementPresentation {
   }
 
   /**
-   * Draw a case's saved investigation findings — the free-source, scraper
-   * and entity-graph rows {@link OSINTService.getInvestigationsForCase}
-   * returns — into the results container, below the phone hits. Only the
-   * stored rows are drawn, exactly as they were labelled, so one case's
-   * findings never stand under another's and nothing here is dressed up:
-   * the kind badges the input, the rows carry their source labels, the
-   * honest limits rows ride with them, and the correlation is counted,
-   * never claimed.
+   * Draw a case's saved investigation findings into the results container,
+   * below the phone hits — delegated to the shared {@link renderSavedFindings}
+   * so the CASES re-display and the DETAILS case view never drift apart.
    * @param {HTMLElement} container - The results container
    * @param {Object[]} saved - The case's saved investigation annotations
    * @private
    */
   _renderSavedFindings(container, saved) {
-    const entries = (Array.isArray(saved) ? saved : []).filter(
-      (entry) => entry?.metadata,
-    );
-    if (!entries.length) return;
-
-    const section = document.createElement('div');
-    section.className = 'case-saved-findings';
-    container.appendChild(section);
-
-    /** One correlation count as a kit chip with its number beside it. */
-    const correlationItem = (label, count) =>
-      h('span', { class: 'case-saved-finding__correlation-item' }, [
-        h(UiChip, null, () => label),
-        h('span', { class: 'case-saved-finding__count' }, formatNumber(count)),
-      ]);
-
-    const SavedFindings = {
-      render: () => [
-        h(
-          'div',
-          { class: 'case-saved-findings__heading' },
-          t('Saved findings'),
-        ),
-        ...entries.map((entry) => {
-          const metadata = entry.metadata;
-          const findings = Array.isArray(metadata.findings)
-            ? metadata.findings
-            : [];
-          const correlation = metadata.correlation ?? null;
-          return h(
-            'div',
-            { class: 'case-saved-finding', key: entry.annotationId },
-            [
-              h('div', { class: 'case-saved-finding__head' }, [
-                h(UiBadge, { mono: true }, () => metadata.kind ?? 'unknown'),
-                h(
-                  'span',
-                  { class: 'case-saved-finding__input' },
-                  typeof metadata.input === 'string' ? metadata.input : '',
-                ),
-                ...(metadata.timestamp
-                  ? [
-                      h(
-                        'span',
-                        { class: 'case-saved-finding__time' },
-                        new Date(metadata.timestamp).toLocaleString(),
-                      ),
-                    ]
-                  : []),
-              ]),
-              ...findings.map((finding, index) =>
-                h(
-                  'div',
-                  {
-                    class: 'case-saved-finding__row',
-                    key: `${entry.annotationId}-finding-${index}`,
-                  },
-                  [
-                    h(
-                      'span',
-                      { class: 'case-saved-finding__label' },
-                      typeof finding?.label === 'string' ? finding.label : '',
-                    ),
-                    h(
-                      'span',
-                      { class: 'case-saved-finding__value' },
-                      typeof finding?.value === 'number'
-                        ? formatNumber(finding.value)
-                        : String(finding?.value ?? ''),
-                    ),
-                  ],
-                ),
-              ),
-              ...(correlation
-                ? [
-                    h('div', { class: 'case-saved-finding__correlation' }, [
-                      correlationItem(
-                        t('Entities'),
-                        correlation.nodes?.length ?? 0,
-                      ),
-                      correlationItem(
-                        t('Edges'),
-                        correlation.edges?.length ?? 0,
-                      ),
-                      correlationItem(
-                        t('Ranked pivots'),
-                        correlation.pivots?.length ?? 0,
-                      ),
-                    ]),
-                  ]
-                : []),
-            ],
-          );
-        }),
-      ],
-    };
-    render(h(SavedFindings), section);
+    renderSavedFindings(container, saved);
   }
 
   refresh() {

@@ -5707,11 +5707,8 @@
   "Details from the file · first {kept} of {count}": "Détails du fichier · les {kept} premiers sur {count}",
   "DETAILS": "DÉTAILS",
   "Collapse Annotation Details": "Réduire les détails de l'annotation",
-  "+ Add Metadata Field": "+ Ajouter un champ de métadonnées",
   "OSINT Results": "Résultats OSINT",
   "No OSINT data available": "Aucune donnée OSINT disponible",
-  "Key": "Clé",
-  "Value": "Valeur",
   "CASES": "AFFAIRES",
   "Collapse Investigation Cases": "Réduire les affaires d'enquête",
   "New Case": "Nouvelle affaire",
@@ -5785,5 +5782,12 @@
   "Free-source findings": "Constats de sources gratuites",
   "Scraper findings": "Constats des scrapers",
   "Free-source correlation": "Corrélation des sources gratuites",
-  "Scraper correlation": "Corrélation des scrapers"
+  "Scraper correlation": "Corrélation des scrapers",
+  "Active case": "Affaire active",
+  "Select a case": "Sélectionner une affaire",
+  "No active case — nothing saved": "Aucune affaire active — rien enregistré",
+  "No saved findings yet": "Aucun résultat enregistré pour l’instant",
+  "Saved to case: {name}": "Enregistré dans l’affaire : {name}",
+  "Nothing saved to this case": "Rien enregistré dans cette affaire",
+  "Save to case": "Enregistrer dans l’affaire"
 }

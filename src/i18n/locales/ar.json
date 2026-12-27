@@ -6262,11 +6262,8 @@
   "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}",
   "DETAILS": "التفاصيل",
   "Collapse Annotation Details": "طي تفاصيل التعليق",
-  "+ Add Metadata Field": "+ إضافة حقل بيانات وصفية",
   "OSINT Results": "نتائج OSINT",
   "No OSINT data available": "لا تتوفر بيانات OSINT",
-  "Key": "المفتاح",
-  "Value": "القيمة",
   "CASES": "القضايا",
   "Collapse Investigation Cases": "طي قضايا التحقيق",
   "New Case": "قضية جديدة",
@@ -6346,5 +6343,12 @@
   "Free-source findings": "نتائج المصادر المجانية",
   "Scraper findings": "نتائج كاشطي الويب",
   "Free-source correlation": "ارتباط المصادر المجانية",
-  "Scraper correlation": "ارتباط كاشطي الويب"
+  "Scraper correlation": "ارتباط كاشطي الويب",
+  "Active case": "القضية النشطة",
+  "Select a case": "اختر قضية",
+  "No active case — nothing saved": "لا توجد قضية نشطة — لم يُحفظ شيء",
+  "No saved findings yet": "لا توجد نتائج محفوظة بعد",
+  "Saved to case: {name}": "محفوظ في القضية: {name}",
+  "Nothing saved to this case": "لم يُحفظ شيء في هذه القضية",
+  "Save to case": "حفظ في القضية"
 }

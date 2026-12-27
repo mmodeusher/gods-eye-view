@@ -15,6 +15,14 @@
  * path this replaces made by hand. A bytes-input media reference
  * (`{ name, bytes }`) routes straight to the media vertical.
  *
+ * The workbench is case-linked: with a case store it offers a picker of the
+ * cases, names the active case as the save target, and passes that case's id
+ * explicitly through `investigate({ caseId })` — the service's existing
+ * generalized persistence path — so each run's findings accumulate into the
+ * case and the result says which case they saved into (or honestly that no
+ * case was active and nothing saved). Without a case store the workbench
+ * simply offers no case and saves nothing.
+ *
  * Every AI affordance degrades, never fails: the OSINT service's task
  * functions answer with deterministic fallbacks when no local model is
  * running, and a probe that cannot reach the endpoint reads as `unknown`
@@ -105,6 +113,42 @@ function readNetworkStatus(service) {
     return { enabled: status?.enabled === true };
   } catch {
     return { enabled: false };
+  }
+}
+
+/**
+ * The case store's cases as plain `{ id, name }` rows for the picker, or an
+ * empty list when there is no store (the workbench then simply offers no
+ * case — honestly, since there is none to offer).
+ * @param {object|null} caseManager
+ * @returns {Array<{ id: string, name: string }>}
+ */
+function readCases(caseManager) {
+  try {
+    const cases = caseManager?.listCases?.();
+    return (Array.isArray(cases) ? cases : [])
+      .filter((c) => c && typeof c.id === 'string')
+      .map((c) => ({
+        id: c.id,
+        name: typeof c.name === 'string' ? c.name : '',
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The case store's active case id, or null when there is no store or no
+ * active case. The picker's value and the save target both read this.
+ * @param {object|null} caseManager
+ * @returns {string|null}
+ */
+function readActiveCaseId(caseManager) {
+  try {
+    const id = caseManager?.getActiveCaseId?.();
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
   }
 }
 
@@ -203,11 +247,16 @@ export class InvestigationWorkbench {
    * @param {Object} options
    * @param {object} [options.osintService] - The OSINT service facade whose
    *   lookup and AI task functions this workbench drives.
+   * @param {object} [options.caseManager] - The case store whose cases the
+   *   picker offers and whose active case the findings save into; the
+   *   workbench passes its id explicitly through the service's existing
+   *   `investigate({ caseId })` persistence path (audit G10/B3).
    * @param {(view: object) => void} [options.publish] - Receives each
    *   published snapshot; the store connects it.
    */
-  constructor({ osintService = null, publish } = {}) {
+  constructor({ osintService = null, caseManager = null, publish } = {}) {
     this._service = osintService;
+    this._caseManager = caseManager;
     this._publish = typeof publish === 'function' ? publish : () => {};
     this._investigationEpoch = 0;
     this._chatEpoch = 0;
@@ -225,12 +274,46 @@ export class InvestigationWorkbench {
         models: [],
         model: readConfiguredModel(osintService),
       },
+      // The case linkage: the picker's options and the case the next
+      // investigation saves into. Kept fresh from the case store's
+      // subscription so the picker never offers a stale case.
+      cases: readCases(caseManager),
+      activeCaseId: readActiveCaseId(caseManager),
     };
     this._publishNow();
+    // Follow the case store: a created, deleted, activated case or a new saved
+    // annotation redraws the picker and the published active case. The
+    // subscription is kept so destroy() can remove it.
+    this._unsubscribeCases = caseManager?.subscribe?.((state) => {
+      this._state.cases = readCases(caseManager);
+      this._state.activeCaseId = readActiveCaseId(caseManager);
+      this._publishNow();
+    });
     // Probe on connect so the chip shows a state at once. The probe is total
     // (it never throws) and its outcome is cached, so this cannot stall the
     // page or hammer localhost.
     this.refreshAiStatus();
+  }
+
+  /**
+   * Release the case-store subscription. The workbench otherwise lives as long
+   * as the page; this keeps a discarded owner from redrawing a gone store.
+   */
+  destroy() {
+    this._unsubscribeCases?.();
+    this._unsubscribeCases = null;
+  }
+
+  /**
+   * The case the picker names as the save target, switched through the case
+   * manager — the same path a CASES row takes — so the workbench and the CASES
+   * panel never disagree about the active case. A placeholder pick ('') or a
+   * missing store changes nothing.
+   * @param {string} caseId
+   */
+  setSelectedCase(caseId) {
+    if (!caseId) return;
+    this._caseManager?.setActiveCase?.(caseId);
   }
 
   /**
@@ -251,6 +334,10 @@ export class InvestigationWorkbench {
         models: [...this._state.aiStatus.models],
         model: this._state.aiStatus.model ?? null,
       },
+      // The case linkage the view renders: the picker's options and the case
+      // the next investigation (and the results' save-target line) name.
+      cases: this._state.cases.map((c) => ({ ...c })),
+      activeCaseId: this._state.activeCaseId ?? null,
     };
   }
 
@@ -326,8 +413,16 @@ export class InvestigationWorkbench {
     const epoch = ++this._investigationEpoch;
     this._state.investigating = true;
     this._publishNow();
+    // The case the run saves into: the picker's active case, passed
+    // explicitly through the service's existing persistence path rather than
+    // left to its implicit active-case fallback. With no case there is
+    // nothing to name, and the run saves nothing (honestly).
+    const caseId = this._state.activeCaseId ?? null;
     try {
-      const result = await this._service.investigate(value, { withAi: true });
+      const result = await this._service.investigate(value, {
+        withAi: true,
+        ...(caseId ? { caseId } : {}),
+      });
       if (epoch !== this._investigationEpoch) return null;
       const entry = {
         id: this._nextId++,
@@ -340,6 +435,12 @@ export class InvestigationWorkbench {
         // so the view renders source-labelled rows apart from the
         // deterministic facts without importing the service itself.
         findingGroups: result ? findingSectionsOf(result) : [],
+        // Where this run's findings saved: the case it named (or null when
+        // none), and — read back from the case's stored annotations, so the
+        // line never claims a save that did not happen — the case when the
+        // store actually carries this run's findings.
+        saveTargetCaseId: caseId,
+        savedToCase: await this._readBackSavedCase(caseId, result),
       };
       this._state.results = [entry, ...this._state.results].slice(
         0,
@@ -351,6 +452,35 @@ export class InvestigationWorkbench {
         this._state.investigating = false;
         this._publishNow();
       }
+    }
+  }
+
+  /**
+   * Read back which case a run's findings actually saved into: the case's
+   * stored investigation annotations are matched against this run's input and
+   * timestamp, so the published save target is what the store really holds —
+   * never a claimed save. A run that named no case, found nothing, or ran
+   * against a service without the case backends reads as null, and the view
+   * says so honestly.
+   * @param {string | null} caseId - The case the run named
+   * @param {object | null} result - The facade's investigation result
+   * @returns {Promise<{ caseId: string, name: string | null } | null>}
+   */
+  async _readBackSavedCase(caseId, result) {
+    if (!caseId || result?.success !== true) return null;
+    try {
+      const saved = await this._service?.getInvestigationsForCase?.(caseId);
+      const match = (Array.isArray(saved) ? saved : []).find(
+        (entry) =>
+          entry?.metadata?.input === result.input &&
+          entry?.metadata?.timestamp === result.timestamp,
+      );
+      if (!match) return null;
+      const name = this._caseManager?.getCase?.(caseId)?.name ?? null;
+      return { caseId, name: typeof name === 'string' ? name : null };
+    } catch {
+      // A read that cannot confirm the save claims nothing.
+      return null;
     }
   }
 
