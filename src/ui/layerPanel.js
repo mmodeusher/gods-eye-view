@@ -147,7 +147,7 @@ const PANEL_GROUPS = [
   },
   {
     label: msg('Cameras'),
-    ids: ['cctv', 'street-level'],
+    ids: ['cctv', 'sparrow-map', 'street-level'],
   },
   {
     label: msg('Infrastructure'),
