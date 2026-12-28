@@ -226,22 +226,25 @@
 /* The case's saved investigation findings re-displayed under a selected
    case (caseManagementPresentation.js): source-labelled rows, the honest
    limits rows and the correlation counts, on the kit's surfaces and the
-   foundation tokens — no ad-hoc colours. */
-#case-management-panel .case-saved-findings {
+   foundation tokens — no ad-hoc colours. Scoped to BOTH surfaces that draw
+   the shared rendering — the CASES panel and the right-rail DETAILS panel —
+   so the one shared helper never lands unstyled in either. */
+:is(#case-management-panel, #annotation-metadata-panel) .case-saved-findings {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 8px;
 }
 
-#case-management-panel .case-saved-findings__heading {
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-findings__heading {
   color: var(--text-secondary);
   font-size: 10px;
   letter-spacing: 0.6px;
   text-transform: uppercase;
 }
 
-#case-management-panel .case-saved-finding {
+:is(#case-management-panel, #annotation-metadata-panel) .case-saved-finding {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -252,14 +255,16 @@
   background: rgba(255, 255, 255, 0.04);
 }
 
-#case-management-panel .case-saved-finding__head {
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__head {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-#case-management-panel .case-saved-finding__input {
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__input {
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);
@@ -270,13 +275,15 @@
   white-space: nowrap;
 }
 
-#case-management-panel .case-saved-finding__time {
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__time {
   flex: 0 0 auto;
   color: var(--text-secondary);
   font-size: 10px;
 }
 
-#case-management-panel .case-saved-finding__row {
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__row {
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -285,20 +292,53 @@
   line-height: 1.45;
 }
 
-#case-management-panel .case-saved-finding__label {
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__label {
   flex: 0 0 auto;
   max-width: 45%;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 
-#case-management-panel .case-saved-finding__value {
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__value {
   min-width: 0;
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 
-#case-management-panel .case-saved-finding__correlation {
+/* A long stored value — the honest limits notes and the dork-rationale
+   paragraphs — is a multi-sentence block, not a fact beside its label: the
+   row stacks it (label on its own line, the note as a readable paragraph
+   beneath on its own surface) so nothing is ever inline-concatenated with
+   the label. Short values keep the label-column row above. Exactly the
+   stored text shows — nothing dropped, nothing added. */
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__row--note {
+  display: block;
+}
+
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__row--note
+  .case-saved-finding__label {
+  display: block;
+  max-width: none;
+  margin-bottom: 3px;
+}
+
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__row--note
+  .case-saved-finding__value {
+  display: block;
+  padding: 6px 8px;
+  border-left: 2px solid rgba(0, 212, 255, 0.35);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  line-height: 1.5;
+}
+
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__correlation {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -306,14 +346,16 @@
   min-width: 0;
 }
 
-#case-management-panel .case-saved-finding__correlation-item {
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__correlation-item {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
 }
 
-#case-management-panel .case-saved-finding__count {
+:is(#case-management-panel, #annotation-metadata-panel)
+  .case-saved-finding__count {
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: 10px;

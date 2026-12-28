@@ -20,6 +20,15 @@ function confidenceTone(confidence) {
 }
 
 /**
+ * A stored value longer than this many characters is a note — one of the
+ * honest limits paragraphs or the dork-rationale text — not a short fact
+ * beside its label: the row renders it as a block of its own (scenes.css
+ * `.case-saved-finding__row--note`) so label and value are never read as
+ * one concatenated run. The exact stored text still shows, in full.
+ */
+const LONG_FINDING_VALUE_CHARS = 80;
+
+/**
  * Draw a case's saved investigation findings — the free-source, scraper
  * and entity-graph rows {@link OSINTService.getInvestigationsForCase}
  * returns — into `container`. Only the stored rows are drawn, exactly as
@@ -181,11 +190,21 @@ export function renderSavedFindings(container, saved, options = {}) {
                   ]
                 : []),
             ]),
-            ...findings.map((finding, index) =>
-              h(
+            ...findings.map((finding, index) => {
+              const value =
+                typeof finding?.value === 'number'
+                  ? formatNumber(finding.value)
+                  : String(finding?.value ?? '');
+              // A long stored value (a limits note, a dork rationale) gets
+              // its own readable block; short values keep the label-column
+              // row. Either way the exact stored label and value show.
+              const longNote = value.length > LONG_FINDING_VALUE_CHARS;
+              return h(
                 'div',
                 {
-                  class: 'case-saved-finding__row',
+                  class: longNote
+                    ? 'case-saved-finding__row case-saved-finding__row--note'
+                    : 'case-saved-finding__row',
                   key: `${entry.annotationId}-finding-${index}`,
                 },
                 [
@@ -196,14 +215,16 @@ export function renderSavedFindings(container, saved, options = {}) {
                   ),
                   h(
                     'span',
-                    { class: 'case-saved-finding__value' },
-                    typeof finding?.value === 'number'
-                      ? formatNumber(finding.value)
-                      : String(finding?.value ?? ''),
+                    {
+                      class: longNote
+                        ? 'case-saved-finding__value case-saved-finding__value--note'
+                        : 'case-saved-finding__value',
+                    },
+                    value,
                   ),
                 ],
-              ),
-            ),
+              );
+            }),
             ...(correlation
               ? [
                   h('div', { class: 'case-saved-finding__correlation' }, [

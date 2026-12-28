@@ -5,6 +5,7 @@
 // honest empty states, and the dead annotation-edit form is retired (no dead
 // UI). Banned-claim honesty is pinned here too.
 import '../testSupport/registerDom.mjs';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { t as translate } from '../i18n/index.js';
@@ -273,5 +274,162 @@ test('the dead annotation-edit form is retired — no dead UI', (t) => {
     panel.onMetadataChanged,
     undefined,
     'the console-only callback is retired',
+  );
+});
+
+// ── Readability + scroll: the reported bug ─────────────────────────────────
+// The DETAILS panel drew the shared saved-findings rendering with none of
+// its CSS (the rules were scoped to the CASES panel alone), so labels ran
+// into values as one paragraph, and the panel body had no scroll container
+// that resolved — long content overflowed and was cut off. Both are pinned
+// here: the rendering separates label from value with long notes as their
+// own blocks, and the panel's scroll rules are in place.
+
+test('the DETAILS saved-findings rows separate label from value, long notes as blocks', async (t) => {
+  const longNote =
+    'Phone-number-to-owner-name and social-account-existence are NOT ' +
+    'reliably achievable from free sources (they need paid CNAM, or the ' +
+    'separate opt-in scraper layer below — which is labelled "scraped, ' +
+    'unverified" and is never proof). Every finding above is labelled by ' +
+    'source and is lead material, never proof.';
+  const caseHolder = new CaseManager();
+  const caseA = caseHolder.createCase('Case A');
+  const entry = savedInvestigation(caseA.id);
+  entry.metadata.findings = [
+    { label: 'Correlatable entities', value: 1 },
+    { label: 'Person name', value: 'Monica Davenport' },
+    { label: 'Free-source limits', value: longNote },
+  ];
+  const { panel } = mountPanel(t, {
+    caseManager: caseHolder,
+    osintService: stubService({ findings: [entry] }),
+  });
+  await flush();
+
+  const rows = [
+    ...panel._findingsHost.querySelectorAll('.case-saved-finding__row'),
+  ];
+  assert.equal(
+    rows.length,
+    3,
+    'every stored row renders — the honest limits row included',
+  );
+
+  for (const row of rows) {
+    const labels = row.querySelectorAll('.case-saved-finding__label');
+    const values = row.querySelectorAll('.case-saved-finding__value');
+    assert.equal(labels.length, 1, 'the row carries exactly one label node');
+    assert.equal(values.length, 1, 'the row carries exactly one value node');
+    assert.notEqual(labels[0], values[0], 'label and value are distinct nodes');
+    assert.equal(
+      row.children.length,
+      2,
+      'the row holds only the label and the value',
+    );
+    assert.equal(
+      [...row.childNodes].filter(
+        (node) => node.nodeType === 3 && node.textContent.trim(),
+      ).length,
+      0,
+      'no stray text node runs the label and value together',
+    );
+  }
+
+  // Short facts keep the label-column row; the long note is its own block.
+  const [entitiesRow, nameRow, limitsRow] = rows;
+  assert.ok(
+    !entitiesRow.classList.contains('case-saved-finding__row--note'),
+    'a short fact stays a label-column row',
+  );
+  assert.ok(
+    !nameRow.classList.contains('case-saved-finding__row--note'),
+    'a short value stays a label-column row',
+  );
+  assert.ok(
+    limitsRow.classList.contains('case-saved-finding__row--note'),
+    'the long-note row is marked as a block',
+  );
+  const noteValue = limitsRow.querySelector('.case-saved-finding__value');
+  assert.ok(
+    noteValue.classList.contains('case-saved-finding__value--note'),
+    'the long value is marked as a block',
+  );
+  assert.equal(
+    limitsRow.querySelector('.case-saved-finding__label').textContent,
+    'Free-source limits',
+    'the label shows exactly the stored label, never label+value run together',
+  );
+  assert.equal(
+    noteValue.textContent,
+    longNote,
+    'the exact stored note shows, in full — nothing dropped or truncated',
+  );
+
+  // Banned-claim honesty: the re-display claims nothing beyond the stored
+  // rows — no identity, no account existence.
+  const text = panel._findingsHost.textContent;
+  for (const banned of [
+    'account confirmed',
+    'identity confirmed',
+    'is the same person',
+    'account found',
+  ]) {
+    assert.ok(!text.includes(banned), `invented claim leaked: ${banned}`);
+  }
+});
+
+test('the saved-findings styling and the panel scroll are pinned in CSS', () => {
+  const scenesCss = readFileSync(
+    new URL('./styles/scenes.css', import.meta.url),
+    'utf8',
+  );
+  const layersCss = readFileSync(
+    new URL('./styles/layers.css', import.meta.url),
+    'utf8',
+  );
+
+  // The shared saved-findings rendering is styled in BOTH panels: the
+  // rules cover the DETAILS panel alongside CASES, and the CASES
+  // label-column layout for short facts is unchanged.
+  assert.match(
+    scenesCss,
+    /:is\(\s*#case-management-panel,\s*#annotation-metadata-panel\s*\)\s+\.case-saved-finding__row\s*\{[^}]*display:\s*flex/,
+    'both panels keep the label-column row for short facts',
+  );
+  assert.match(
+    scenesCss,
+    /:is\(\s*#case-management-panel,\s*#annotation-metadata-panel\s*\)\s+\.case-saved-finding__row--note\s*\{[^}]*display:\s*block/,
+    'a long-note row stacks — never inline-concatenated with its label',
+  );
+  assert.match(
+    scenesCss,
+    /\.case-saved-finding__row--note\s+\.case-saved-finding__label\s*\{[^}]*display:\s*block/,
+    'the note label stands on its own line',
+  );
+  assert.match(
+    scenesCss,
+    /\.case-saved-finding__row--note\s+\.case-saved-finding__value\s*\{[^}]*display:\s*block/,
+    'the long note value renders as its own readable paragraph block',
+  );
+
+  // The panel body scrolls instead of overflowing: the rail scheduler's
+  // allocated height reaches the panel root (so the inner's
+  // max-height: 100% resolves), the inner is the scroll container, and the
+  // header stays put while the case's data scrolls under it. jsdom has no
+  // layout, so the rules themselves are pinned here.
+  assert.match(
+    layersCss,
+    /#annotation-metadata-panel:not\(\.collapsed\)\s*\{[^}]*--right-panel-allocated-height/,
+    'the expanded DETAILS panel takes its allocated height',
+  );
+  assert.match(
+    layersCss,
+    /#annotation-metadata-panel:not\(\.collapsed\)\s+\.annotation-metadata-panel-inner\s*\{[^}]*max-height:\s*100%[^}]*overflow-y:\s*auto/,
+    'the panel body is the scroll container',
+  );
+  assert.match(
+    layersCss,
+    /#annotation-metadata-panel:not\(\.collapsed\)\s+\.panel-header\s*\{[^}]*position:\s*sticky/,
+    'the header stays at the top while the body scrolls',
   );
 });

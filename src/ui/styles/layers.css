@@ -259,8 +259,13 @@ body.recording-mode .gev-panel-rail {
 #right-context-rail.layout-focus.layout-exclusive > [data-panel-id].collapsed {
   display: none;
 }
+/* The DETAILS panel is in the rail's allocation too: without a definite
+   height here its inner's `max-height: 100%` never resolves, the panel
+   grows past the rail and long saved findings are cut off with no scroll
+   (the rail scheduler already allocates its height — rightPanelRail.js). */
 #right-context-rail.layout-focus > #pp-toggles:not(.collapsed),
-#right-context-rail.layout-focus > #global-context-panel:not(.collapsed) {
+#right-context-rail.layout-focus > #global-context-panel:not(.collapsed),
+#right-context-rail.layout-focus > #annotation-metadata-panel:not(.collapsed) {
   flex: 0 1 var(--right-panel-allocated-height);
   height: var(--right-panel-allocated-height);
   min-height: 0;
@@ -688,6 +693,18 @@ body.recording-mode .gev-panel-rail {
   max-height: 100%;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+
+/* The DETAILS header stays at the top while the case's saved data scrolls
+   under it — the Context panel's header pattern (context-dock.css): the
+   shadow covers the inner's top padding, where content would otherwise
+   show above the header. */
+#right-context-rail #annotation-metadata-panel:not(.collapsed) .panel-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: rgba(14, 16, 22, 0.96);
+  box-shadow: 0 -24px 0 24px rgba(14, 16, 22, 0.96);
 }
 .annotation-metadata-panel-inner {
   position: relative;
