@@ -81,11 +81,7 @@ const snapshot = (extra = {}) => ({
   ...extra,
 });
 
-function harness({
-  snapshots = [],
-  now = () => 1798436500000,
-  ImageLoader = null,
-} = {}) {
+function harness({ snapshots = [], now = () => 1798436500000 } = {}) {
   const cards = [];
   const handlers = [];
   let pickResult = null;
@@ -133,7 +129,6 @@ function harness({
     picking,
     pointer: { isPointerFree: () => true },
     now,
-    ImageLoader,
   });
   layer.init(viewer);
   const setOf = (prefix) => draw.find(prefix);
@@ -356,72 +351,26 @@ test('analyst records carry the source label and an honest kind', async () => {
  * rejects it) on the next microtask, so no suite ever fetches a real
  * network image and the load lifecycle is deterministic.
  */
-function fakeSnapshotLoader({ fail = false } = {}) {
-  const made = [];
-  const loader = () => {
-    const img = { onload: null, onerror: null, src: null };
-    made.push(img);
-    queueMicrotask(() => {
-      if (fail) img.onerror?.();
-      else img.onload?.();
-    });
-    return img;
-  };
-  return { loader, made };
-}
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-test('a government card with a snapshot carries a source-owned slot gated on a real frame', async () => {
-  const fake = fakeSnapshotLoader();
-  const h = harness({ ImageLoader: fake.loader });
+test('the map card stays text-only and states the snapshot honestly', async () => {
+  const h = harness();
   h.layer.enable();
   await h.layer.update();
   h.pick('government:1');
   h.handlers[0].click({ x: 0, y: 0 });
   const card = h.lastCard();
   assert.ok(card, 'the card opens');
-  // The slot starts empty and painting waits for a real decoded frame.
-  assert.ok(card[0].image, 'the card carries an image slot');
-  assert.equal(card[0].image.stamp, 0);
-  assert.equal(card[0].image.frame, null);
-  assert.equal(card[0].requireImage, true);
-  assert.equal(card[0].thumbnailFit, 'contain');
-  // The thumbnail painter is the one painter that draws an image slot.
-  assert.equal(card[0].variant, 'thumbnail');
-  const details = card[0].details.join('\n');
-  assert.match(details, /Snapshot: https:\/\/map\.sparrowmap\.com\/snap\//);
-  assert.match(details, /SparrowMap snapshot — a record, not a live feed/);
-  // The frame arrives once and the slot takes it.
-  await settle();
-  assert.equal(card[0].image.frame, fake.made[0]);
-  assert.ok(card[0].image.stamp > 0);
-  h.layer.destroy();
-});
-
-test('a snapshot that fails to load is replaced by an honest note, never silence or a placeholder', async () => {
-  const fake = fakeSnapshotLoader({ fail: true });
-  const h = harness({ ImageLoader: fake.loader });
-  h.layer.enable();
-  await h.layer.update();
-  h.pick('government:1');
-  h.handlers[0].click({ x: 0, y: 0 });
-  await settle();
-  const card = h.lastCard();
-  assert.ok(card, 'the card re-issued');
+  // Text-only: the snapshot image lives in the entity card's hero (the
+  // CCTV-style surface in the context rail), not on a canvas plate that
+  // cannot hold these evidence lines without spilling onto the map.
   assert.equal(card[0].image, null);
   assert.equal(card[0].requireImage, false);
+  assert.notEqual(card[0].variant, 'thumbnail');
   const details = card[0].details.join('\n');
-  assert.match(details, /Snapshot unavailable/);
-  // The published URL stays: the frame failed, the source did not.
   assert.match(details, /Snapshot: https:\/\/map\.sparrowmap\.com\/snap\//);
-  // No silent retry: exactly one load attempt.
-  assert.equal(fake.made.length, 1);
   h.layer.destroy();
 });
 
-test('anonymous dots and cameras never carry an image, even with a stray snapshot field', async () => {
-  const fake = fakeSnapshotLoader();
+test('the snapshot accessor answers only for government records that have one', async () => {
   const h = harness({
     snapshots: [
       snapshot({
@@ -429,50 +378,26 @@ test('anonymous dots and cameras never carry an image, even with a stray snapsho
         cameras: [cameraRow('n_pub', { snap: 'stray.jpg' })],
       }),
     ],
-    ImageLoader: fake.loader,
   });
   h.layer.enable();
   await h.layer.update();
-  h.pick('anonymous:2');
-  h.handlers[0].click({ x: 0, y: 0 });
-  let card = h.lastCard();
-  assert.equal(card[0].image, null, 'the anonymous dot gets no slot');
-  assert.equal(card[0].requireImage, false);
-  h.pick('camera:n_pub');
-  h.handlers[0].click({ x: 0, y: 0 });
-  card = h.lastCard();
-  assert.equal(card[0].image, null, 'the camera gets no slot');
-  assert.equal(card[0].requireImage, false);
-  // The loader was never asked for either.
-  assert.equal(fake.made.length, 0);
+  assert.equal(
+    h.layer.snapshotFor('government:1'),
+    'https://map.sparrowmap.com/snap/1798386753_dd81ef72.jpg',
+    'the government record answers with its published URL',
+  );
+  assert.equal(h.layer.snapshotFor('anonymous:2'), null, 'anonymous never');
+  assert.equal(h.layer.snapshotFor('camera:n_pub'), null, 'cameras never');
+  assert.equal(h.layer.snapshotFor('nope'), null);
+  const record = h.layer.recordFor('government:1');
+  assert.equal(record.kind, 'government');
+  assert.equal(h.layer.recordFor('nope'), null);
   h.layer.destroy();
 });
 
-test('re-publishing the card reuses the slot and never re-loads the snapshot', async () => {
-  const fake = fakeSnapshotLoader();
-  const h = harness({
-    snapshots: [snapshot(), snapshot()],
-    ImageLoader: fake.loader,
-  });
-  h.layer.enable();
-  await h.layer.update();
-  h.pick('government:1');
-  h.handlers[0].click({ x: 0, y: 0 });
-  await settle();
-  assert.equal(fake.made.length, 1);
-  // A second update re-issues the selected card from the same slot.
-  await h.layer.update();
-  const card = h.lastCard();
-  assert.equal(fake.made.length, 1, 'one load per record');
-  assert.ok(card[0].image.frame, 'the frame survived the re-publish');
-  h.layer.destroy();
-});
-
-test('a government record without a snapshot carries no image and no snapshot line', async () => {
-  const fake = fakeSnapshotLoader();
+test('a government record without a snapshot states the absence and draws no image', async () => {
   const h = harness({
     snapshots: [snapshot({ government: [govRow(1, { snap: null })] })],
-    ImageLoader: fake.loader,
   });
   h.layer.enable();
   await h.layer.update();
@@ -480,15 +405,12 @@ test('a government record without a snapshot carries no image and no snapshot li
   h.handlers[0].click({ x: 0, y: 0 });
   const card = h.lastCard();
   assert.ok(card, 'the card opens');
-  assert.equal(card[0].image, null, 'no slot without a published snapshot');
-  assert.equal(card[0].requireImage, false);
-  assert.notEqual(card[0].variant, 'thumbnail', 'a text-only card');
+  assert.equal(card[0].image, null);
+  assert.equal(h.layer.snapshotFor('government:1'), null);
   const details = card[0].details.join('\n');
   // Absence is stated, never silent.
   assert.doesNotMatch(details, /Snapshot: https/);
   assert.match(details, /Snapshot: not published by the source/);
-  assert.doesNotMatch(details, /SparrowMap snapshot —/);
-  assert.equal(fake.made.length, 0, 'the loader is never asked');
   h.layer.destroy();
 });
 
