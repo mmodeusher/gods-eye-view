@@ -11,6 +11,10 @@ import assert from 'node:assert/strict';
 import { t as translate } from '../i18n/index.js';
 import { CaseManager } from '../investigation/caseManager.js';
 import { AnnotationMetadataPanel } from './annotationMetadataPanel.js';
+import {
+  clearSavedFindings,
+  renderSavedFindings,
+} from './caseManagementPresentation.js';
 
 /** A stub OSINT service recording what the panel asked it for. */
 function stubService({ phoneHits = [], findings = [] } = {}) {
@@ -431,5 +435,46 @@ test('the saved-findings styling and the panel scroll are pinned in CSS', () => 
     layersCss,
     /#annotation-metadata-panel:not\(\.collapsed\)\s+\.panel-header\s*\{[^}]*position:\s*sticky/,
     'the header stays at the top while the body scrolls',
+  );
+});
+test('clearSavedFindings unmounts the mounted section and is idempotent', () => {
+  const container = document.createElement('div');
+  renderSavedFindings(container, [savedInvestigation('c1')]);
+  assert.ok(container.querySelector('.case-saved-findings'));
+  assert.equal(clearSavedFindings(container), true);
+  assert.equal(container.querySelector('.case-saved-findings'), null);
+  assert.equal(clearSavedFindings(container), false);
+  // Two renders can never pile two sections into one container.
+  renderSavedFindings(container, [savedInvestigation('c1')]);
+  renderSavedFindings(container, [savedInvestigation('c1')]);
+  assert.equal(container.querySelectorAll('.case-saved-findings').length, 1);
+  clearSavedFindings(container);
+});
+
+test('the clear paths remove the previous findings section for real', async (t) => {
+  const cm = new CaseManager();
+  const caseA = cm.createCase('Case A');
+  const { panel } = mountPanel(t, {
+    caseManager: cm,
+    osintService: stubService({ findings: [savedInvestigation(caseA.id)] }),
+  });
+  await flush();
+  assert.ok(
+    panel._panel.querySelector('.case-saved-findings'),
+    "the case's findings drew",
+  );
+  // The no-active-case clear path: the previous section is gone and the
+  // honest empty note stands in its place — not both at once.
+  panel._renderCaseFindings(null, panel._caseRenderToken + 1);
+  await flush();
+  assert.equal(
+    panel._panel.querySelector('.case-saved-findings'),
+    null,
+    'the previous section is gone, not left beside the empty note',
+  );
+  assert.equal(panel._findingsEmpty.style.display, 'block');
+  assert.equal(
+    panel._findingsEmpty.textContent,
+    translate('No active case — nothing saved'),
   );
 });

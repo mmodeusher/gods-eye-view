@@ -7,7 +7,10 @@ import { followPanelState } from './rail/panelState.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { UiLifetime } from './uiLifetime.js';
 import { applicationPinia } from './vueRuntime.js';
-import { renderSavedFindings } from './caseManagementPresentation.js';
+import {
+  clearSavedFindings,
+  renderSavedFindings,
+} from './caseManagementPresentation.js';
 
 /**
  * AnnotationMetadataPanel is the right-rail DETAILS surface. It is
@@ -426,7 +429,7 @@ export class AnnotationMetadataPanel {
   _renderCaseFindings(activeCaseId, token) {
     if (!activeCaseId) {
       this.setOSINTResults(null);
-      render(null, this._findingsHost);
+      clearSavedFindings(this._findingsHost);
       this._findingsEmpty.textContent = t('No active case — nothing saved');
       this._findingsEmpty.style.display = 'block';
       return;
@@ -434,7 +437,7 @@ export class AnnotationMetadataPanel {
     if (!this.osintService) {
       // Without the service there is nothing to read back; say so honestly.
       this.setOSINTResults(null);
-      render(null, this._findingsHost);
+      clearSavedFindings(this._findingsHost);
       this._findingsEmpty.textContent = t('No saved findings yet');
       this._findingsEmpty.style.display = 'block';
       return;
@@ -474,7 +477,7 @@ export class AnnotationMetadataPanel {
         // — with the removal control wired to this panel's own confirm
         // dialog (the honest removal semantics are the case manager's and
         // the annotation store's, stated in the dialog).
-        render(null, this._findingsHost);
+        clearSavedFindings(this._findingsHost);
         const entries = (
           Array.isArray(savedFindings) ? savedFindings : []
         ).filter((entry) => entry?.metadata);
@@ -493,7 +496,7 @@ export class AnnotationMetadataPanel {
         // A failed read leaves the honest empty states standing.
         if (token !== this._caseRenderToken) return;
         this.setOSINTResults(null);
-        render(null, this._findingsHost);
+        clearSavedFindings(this._findingsHost);
         this._findingsEmpty.textContent = t('No saved findings yet');
         this._findingsEmpty.style.display = 'block';
       });

@@ -56,6 +56,31 @@ const LONG_FINDING_VALUE_CHARS = 80;
  * @param {import('../investigation/osintService.js').OSINTService} [options.osintService] - The service whose `checkSavedFindingCorrelations` the recheck control drives
  * @param {(entry: Object) => void} [options.onRequestRemove] - Asks the caller to confirm removing one saved finding from its case
  */
+/**
+ * The findings section mounted for a container, so a clear can unmount it
+ * for real: `render(null, container)` unmounts whatever is mounted ON the
+ * container, but the findings tree is mounted on the inner section, so a
+ * clear that only touches the container leaves the old section behind —
+ * stale rows surviving beside the honest empty note.
+ * @type {WeakMap<HTMLElement, HTMLElement>}
+ */
+const MOUNTED_FINDINGS_SECTIONS = new WeakMap();
+
+/**
+ * Unmount and remove the saved-findings section mounted for `container`.
+ * Returns true when a section was removed; a clear with nothing mounted is
+ * a no-op returning false.
+ * @param {HTMLElement} container
+ */
+export function clearSavedFindings(container) {
+  const section = container && MOUNTED_FINDINGS_SECTIONS.get(container);
+  if (!section) return false;
+  MOUNTED_FINDINGS_SECTIONS.delete(container);
+  render(null, section);
+  section.remove();
+  return true;
+}
+
 export function renderSavedFindings(container, saved, options = {}) {
   const entries = (Array.isArray(saved) ? saved : []).filter(
     (entry) => entry?.metadata,
@@ -63,6 +88,10 @@ export function renderSavedFindings(container, saved, options = {}) {
   if (!entries.length) return;
 
   const { osintService = null, onRequestRemove = null } = options;
+
+  // A re-render replaces any previously mounted section for real, so two
+  // renders can never pile two sections into one container.
+  clearSavedFindings(container);
 
   const section = document.createElement('div');
   section.className = 'case-saved-findings';
@@ -400,6 +429,7 @@ export function renderSavedFindings(container, saved, options = {}) {
       }),
     ],
   };
+  MOUNTED_FINDINGS_SECTIONS.set(container, section);
   render(h(SavedFindings), section);
 }
 
