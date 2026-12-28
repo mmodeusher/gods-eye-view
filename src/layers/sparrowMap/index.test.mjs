@@ -387,6 +387,8 @@ test('a government card with a snapshot carries a source-owned slot gated on a r
   assert.equal(card[0].image.frame, null);
   assert.equal(card[0].requireImage, true);
   assert.equal(card[0].thumbnailFit, 'contain');
+  // The thumbnail painter is the one painter that draws an image slot.
+  assert.equal(card[0].variant, 'thumbnail');
   const details = card[0].details.join('\n');
   assert.match(details, /Snapshot: https:\/\/map\.sparrowmap\.com\/snap\//);
   assert.match(details, /SparrowMap snapshot — a record, not a live feed/);
@@ -480,9 +482,34 @@ test('a government record without a snapshot carries no image and no snapshot li
   assert.ok(card, 'the card opens');
   assert.equal(card[0].image, null, 'no slot without a published snapshot');
   assert.equal(card[0].requireImage, false);
+  assert.notEqual(card[0].variant, 'thumbnail', 'a text-only card');
   const details = card[0].details.join('\n');
-  assert.doesNotMatch(details, /Snapshot:/);
-  assert.doesNotMatch(details, /SparrowMap snapshot/);
+  // Absence is stated, never silent.
+  assert.doesNotMatch(details, /Snapshot: https/);
+  assert.match(details, /Snapshot: not published by the source/);
+  assert.doesNotMatch(details, /SparrowMap snapshot —/);
   assert.equal(fake.made.length, 0, 'the loader is never asked');
   h.layer.destroy();
+});
+
+test('the row states how many records the source published snapshots for', async () => {
+  const withSnap = harness();
+  withSnap.layer.enable();
+  await withSnap.layer.update();
+  let legend = withSnap.layer.getRowControls().legend;
+  let entry = legend.find((item) => item.label === 'Snapshots published');
+  assert.ok(entry, 'the legend states snapshot visibility');
+  assert.equal(entry.count, 1, "the fixture's one government record");
+  withSnap.layer.destroy();
+
+  const without = harness({
+    snapshots: [snapshot({ government: [govRow(1, { snap: null })] })],
+  });
+  without.layer.enable();
+  await without.layer.update();
+  legend = without.layer.getRowControls().legend;
+  entry = legend.find((item) => item.label === 'Snapshots published');
+  assert.ok(entry, 'the legend states snapshot visibility');
+  assert.equal(entry.count, 0, 'none published, none claimed');
+  without.layer.destroy();
 });

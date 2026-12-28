@@ -5814,6 +5814,8 @@
   "Evidence: {evidence}": "Evidencia: {evidence}",
   "Time: {time}": "Hora: {time}",
   "Snapshot: {url}": "Instantánea: {url}",
+  "Snapshots published": "Instantáneas publicadas",
+  "Snapshot: not published by the source": "Instantánea: la fuente no publicó ninguna",
   "SparrowMap snapshot — a record, not a live feed": "Instantánea de SparrowMap — un registro, no una señal en vivo",
   "Snapshot unavailable": "Instantánea no disponible",
   "Public record — a government vehicle doing public work on a public road": "Registro público — un vehículo gubernamental haciendo trabajo público en una vía pública",

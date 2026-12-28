@@ -6375,6 +6375,8 @@
   "Evidence: {evidence}": "الدليل: {evidence}",
   "Time: {time}": "الوقت: {time}",
   "Snapshot: {url}": "لقطة: {url}",
+  "Snapshots published": "اللقطات المنشورة",
+  "Snapshot: not published by the source": "اللقطة: لم ينشرها المصدر",
   "SparrowMap snapshot — a record, not a live feed": "لقطة SparrowMap — سجل، ليس بثًا مباشرًا",
   "Snapshot unavailable": "اللقطة غير متاحة",
   "Public record — a government vehicle doing public work on a public road": "سجل عام — مركبة حكومية تؤدي عملًا عامًا على طريق عام",

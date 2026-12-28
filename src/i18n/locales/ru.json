@@ -6001,6 +6001,8 @@
   "Evidence: {evidence}": "Доказательство: {evidence}",
   "Time: {time}": "Время: {time}",
   "Snapshot: {url}": "Снимок: {url}",
+  "Snapshots published": "Опубликованные снимки",
+  "Snapshot: not published by the source": "Снимок: источник не опубликовал",
   "SparrowMap snapshot — a record, not a live feed": "Снимок SparrowMap — запись, а не живая трансляция",
   "Snapshot unavailable": "Снимок недоступен",
   "Public record — a government vehicle doing public work on a public road": "Публичная запись — правительственный транспорт на публичной работе на публичной дороге",

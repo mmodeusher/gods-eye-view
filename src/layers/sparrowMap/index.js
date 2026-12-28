@@ -275,6 +275,10 @@ export function createSparrowMapLayer({
       requireImage,
     });
     if (image) {
+      // The thumbnail painter is the one painter that draws an image slot;
+      // the default label painter is text-only. This is the same variant
+      // CCTV uses for its frame cards.
+      card.variant = 'thumbnail';
       // Source-owned thumbnail geometry for the snapshot slot: contain, so
       // the whole published frame shows — evidence is never cropped.
       card.thumbnailWidth = SPARROWMAP_SNAPSHOT_THUMB_WIDTH;
@@ -348,6 +352,10 @@ export function createSparrowMapLayer({
         // The image's own label, beside its URL: what the picture is and is
         // not. It never implies the picture identifies anyone or anything.
         details.push(t('SparrowMap snapshot — a record, not a live feed'));
+      } else {
+        // Absence is stated, never silent: the source published no snapshot
+        // for this record, and the card says so in as many words.
+        details.push(t('Snapshot: not published by the source'));
       }
       details.push(
         t(
@@ -609,10 +617,15 @@ export function createSparrowMapLayer({
         anonymous: 0,
         cameras: 0,
         positionlessCameras: 0,
+        snapshots: 0,
       };
       for (const record of _records.values()) {
-        if (record.kind === 'government') counts[record.vclass] += 1;
-        else if (record.kind === 'anonymous') counts.anonymous += 1;
+        if (record.kind === 'government') {
+          counts[record.vclass] += 1;
+          // How many records the source published a snapshot for: the
+          // honest at-a-glance answer to "did the source publish one?".
+          if (snapshotUrlOf(record)) counts.snapshots += 1;
+        } else if (record.kind === 'anonymous') counts.anonymous += 1;
         else if (record.lat == null) counts.positionlessCameras += 1;
         else counts.cameras += 1;
       }
@@ -661,6 +674,11 @@ export function createSparrowMapLayer({
           label: t('Volunteer cameras — positions not published'),
           count: counts.positionlessCameras,
           color: SPARROWMAP_COLORS.civilian,
+        },
+        {
+          label: t('Snapshots published'),
+          count: counts.snapshots,
+          color: SPARROWMAP_COLORS.unknown,
         },
       ];
       return {

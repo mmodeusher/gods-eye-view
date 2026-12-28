@@ -5440,6 +5440,8 @@
   "Evidence: {evidence}": "根拠: {evidence}",
   "Time: {time}": "時刻: {time}",
   "Snapshot: {url}": "スナップショット: {url}",
+  "Snapshots published": "公開済みスナップショット",
+  "Snapshot: not published by the source": "スナップショット：ソースは公開していません",
   "SparrowMap snapshot — a record, not a live feed": "SparrowMapスナップショット — 記録であり、ライブフィードではない",
   "Snapshot unavailable": "スナップショットを利用できません",
   "Public record — a government vehicle doing public work on a public road": "公開記録 — 公共の道路で公共業務を行う政府車両",

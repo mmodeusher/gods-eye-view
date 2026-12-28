@@ -5627,6 +5627,8 @@
   "Evidence: {evidence}": "Nachweis: {evidence}",
   "Time: {time}": "Zeit: {time}",
   "Snapshot: {url}": "Standbild: {url}",
+  "Snapshots published": "Veröffentlichte Standbilder",
+  "Snapshot: not published by the source": "Standbild: nicht von der Quelle veröffentlicht",
   "SparrowMap snapshot — a record, not a live feed": "SparrowMap-Standbild — ein Datensatz, kein Live-Feed",
   "Snapshot unavailable": "Standbild nicht verfügbar",
   "Public record — a government vehicle doing public work on a public road": "Öffentlicher Datensatz — ein Regierungsfahrzeug bei öffentlicher Arbeit auf öffentlicher Straße",
