@@ -5440,6 +5440,8 @@
   "Evidence: {evidence}": "證據：{evidence}",
   "Time: {time}": "時間：{time}",
   "Snapshot: {url}": "快照：{url}",
+  "SparrowMap snapshot — a record, not a live feed": "SparrowMap 快照——記錄，而非實時流",
+  "Snapshot unavailable": "快照不可用",
   "Public record — a government vehicle doing public work on a public road": "公開記錄——政府車輛在公共道路上執行公共任務",
   "Government vehicle record": "政府車輛記錄",
   "Anonymous — never an identity": "匿名——絕不是身份",

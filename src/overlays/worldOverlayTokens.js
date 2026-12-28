@@ -63,11 +63,19 @@ export function selectedCard({
   accent,
   position,
   interactive = false,
+  // Optional source-owned image slot (see worldOverlay `image` /
+  // `requireImage`): a layer passes its own {stamp, frame} slot and gates
+  // painting on a real frame with requireImage. Defaults keep every
+  // existing caller exactly as it was — text-only cards.
+  image = null,
+  requireImage = false,
 }) {
   return {
     id,
     selected: true,
     interactive,
+    image,
+    requireImage: requireImage === true,
     title,
     details,
     accent,

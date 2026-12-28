@@ -6001,6 +6001,8 @@
   "Evidence: {evidence}": "Доказ: {evidence}",
   "Time: {time}": "Час: {time}",
   "Snapshot: {url}": "Знімок: {url}",
+  "SparrowMap snapshot — a record, not a live feed": "Знімок SparrowMap — запис, а не жива трансляція",
+  "Snapshot unavailable": "Знімок недоступний",
   "Public record — a government vehicle doing public work on a public road": "Публічний запис — урядовий транспорт на публічній роботі на публічній дорозі",
   "Government vehicle record": "Запис про урядовий транспорт",
   "Anonymous — never an identity": "Анонімно — ніколи не особа",

@@ -8,6 +8,7 @@ import {
   nativeCardPlateForTheme,
   normalizeOverlayColor,
   resolveOverlayThemeKey,
+  selectedCard,
 } from './worldOverlayTokens.js';
 import { TRANSIT_TIER_KEYS } from '../data/transitPresetStyle.js';
 
@@ -77,4 +78,24 @@ test('normalizeOverlayColor and mixColorTowardWhite support hex, rgb triplets, a
     mixColorTowardWhite('rgb(100, 150, 200)', 0),
     'rgb(100, 150, 200)',
   );
+});
+
+test('selectedCard passes an optional image slot through and defaults to text-only', () => {
+  const base = {
+    id: 'x',
+    title: 'T',
+    details: ['d'],
+    accent: '#ffffff',
+    position: { x: 0, y: 0, z: 1 },
+  };
+  const plain = selectedCard(base);
+  assert.equal(plain.image, null, 'no slot unless a layer passes one');
+  assert.equal(plain.requireImage, false);
+  const slot = { stamp: 0, frame: null };
+  const withImage = selectedCard({ ...base, image: slot, requireImage: true });
+  assert.equal(withImage.image, slot, 'the source-owned slot rides the entry');
+  assert.equal(withImage.requireImage, true);
+  // A truthy-but-not-true requireImage is refused to the exact boolean.
+  const loose = selectedCard({ ...base, requireImage: 'yes' });
+  assert.equal(loose.requireImage, false);
 });

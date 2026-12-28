@@ -5627,6 +5627,8 @@
   "Evidence: {evidence}": "Bevis: {evidence}",
   "Time: {time}": "Tid: {time}",
   "Snapshot: {url}": "Ögonblicksbild: {url}",
+  "SparrowMap snapshot — a record, not a live feed": "SparrowMap-ögonblicksbild — en post, inte en livesändning",
+  "Snapshot unavailable": "Ögonblicksbild inte tillgänglig",
   "Public record — a government vehicle doing public work on a public road": "Offentlig post — ett regeringsfordon som utför offentligt arbete på offentlig väg",
   "Government vehicle record": "Post om regeringsfordon",
   "Anonymous — never an identity": "Anonym — aldrig en identitet",

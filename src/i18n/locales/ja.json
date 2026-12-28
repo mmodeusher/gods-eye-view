@@ -5440,6 +5440,8 @@
   "Evidence: {evidence}": "根拠: {evidence}",
   "Time: {time}": "時刻: {time}",
   "Snapshot: {url}": "スナップショット: {url}",
+  "SparrowMap snapshot — a record, not a live feed": "SparrowMapスナップショット — 記録であり、ライブフィードではない",
+  "Snapshot unavailable": "スナップショットを利用できません",
   "Public record — a government vehicle doing public work on a public road": "公開記録 — 公共の道路で公共業務を行う政府車両",
   "Government vehicle record": "政府車両の記録",
   "Anonymous — never an identity": "匿名 — 本人特定ではない",

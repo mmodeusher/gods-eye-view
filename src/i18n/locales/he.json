@@ -5814,6 +5814,8 @@
   "Evidence: {evidence}": "ראיה: {evidence}",
   "Time: {time}": "זמן: {time}",
   "Snapshot: {url}": "צילום: {url}",
+  "SparrowMap snapshot — a record, not a live feed": "צילום SparrowMap — רשומה, לא שידור חי",
+  "Snapshot unavailable": "הצילום אינו זמין",
   "Public record — a government vehicle doing public work on a public road": "רשומה ציבורית — רכב ממשלתי העושה עבודה ציבורית בכביש ציבורי",
   "Government vehicle record": "רשומת רכב ממשלתי",
   "Anonymous — never an identity": "אנונימי — לעולם לא זהות",

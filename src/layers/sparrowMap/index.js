@@ -38,6 +38,9 @@ const SPARROWMAP_LAYER_ID = 'sparrow-map';
 const SPARROWMAP_OVERLAY_SOURCE_ID = 'sparrow-map';
 const PICK_PREFIX = 'sparrow:';
 const MAX_CARD_LINES = 12;
+/** Thumbnail geometry for the snapshot slot: contain-fit, evidence never cropped. */
+const SPARROWMAP_SNAPSHOT_THUMB_WIDTH = 140;
+const SPARROWMAP_SNAPSHOT_THUMB_HEIGHT = 105;
 
 /** A round marker in a class colour, as an SVG data URL (rasterized at 4x). */
 function markerImage(color, { hollow = false, size = 36 } = {}) {
@@ -70,6 +73,9 @@ export function createSparrowMapLayer({
   picking = null,
   pointer = null,
   now = () => Date.now(),
+  // Factory for the snapshot <img> slot; tests inject a fake so no real
+  // network image is ever fetched in a suite. Defaults to the platform Image.
+  ImageLoader = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('SparrowMap requires a snapshot source');
@@ -91,6 +97,15 @@ export function createSparrowMapLayer({
   let _panel = null;
   let _selectedId = null;
   let _selectedCardId = null;
+  /**
+   * Snapshot image slots, source-owned like the CCTV frame slots: the
+   * overlay dereferences them every frame, so a frame that lands after the
+   * card is published paints on the next frame without re-publishing. One
+   * slot per record, reused across re-publishes; a slot that failed to load
+   * stays failed — no silent retry, no placeholder, no substitute image.
+   * @type {Map<string, {slot: {stamp: number, frame: *}, state: string}>}
+   */
+  const _snapshotSlots = new Map();
 
   const images = {
     police: markerImage(SPARROWMAP_COLORS.police),
@@ -224,13 +239,48 @@ export function createSparrowMapLayer({
       return;
     }
     const { title, details, accent } = describeRecord(record);
+    const lines = details.slice(0, MAX_CARD_LINES);
+    // The snapshot image belongs to government records only, and only while
+    // the source published a snapshot URL for them; anonymous passes and
+    // positionless cameras never carry media (their privacy design).
+    const snapUrl = record.kind === 'government' ? snapshotUrlOf(record) : null;
+    let image = null;
+    let requireImage = false;
+    if (snapUrl) {
+      let slotEntry = _snapshotSlots.get(record.id);
+      if (!slotEntry) {
+        slotEntry = { slot: { stamp: 0, frame: null }, state: 'pending' };
+        _snapshotSlots.set(record.id, slotEntry);
+        loadSnapshot(record.id, snapUrl, slotEntry);
+      }
+      if (slotEntry.state === 'failed') {
+        // The honest note in place of the image: the URL existed, the frame
+        // never arrived. Never a placeholder, never silence, never a
+        // substitute picture.
+        lines.push(t('Snapshot unavailable'));
+      } else {
+        image = slotEntry.slot;
+        // Painting waits for a real decoded frame (requireImage), so the
+        // card never shows an empty box or a stand-in while it loads.
+        requireImage = true;
+      }
+    }
     const card = selectedCard({
       id: `sparrow-card:${record.id}`,
       title,
-      details: details.slice(0, MAX_CARD_LINES),
+      details: lines,
       accent,
       position: fromDegrees(record.lon, record.lat),
+      image,
+      requireImage,
     });
+    if (image) {
+      // Source-owned thumbnail geometry for the snapshot slot: contain, so
+      // the whole published frame shows — evidence is never cropped.
+      card.thumbnailWidth = SPARROWMAP_SNAPSHOT_THUMB_WIDTH;
+      card.thumbnailHeight = SPARROWMAP_SNAPSHOT_THUMB_HEIGHT;
+      card.thumbnailFit = 'contain';
+    }
     _selectedCardId = card.id;
     overlayHost.setEntries(
       SPARROWMAP_OVERLAY_SOURCE_ID,
@@ -238,6 +288,40 @@ export function createSparrowMapLayer({
       SELECTED_CARD_SOURCE_OPTIONS,
     );
     overlayHost.setVisible(SPARROWMAP_OVERLAY_SOURCE_ID, true);
+  }
+
+  /**
+   * Load one snapshot once, on selection only. The slot is source-owned:
+   * onload fills it and the overlay paints the frame next tick; onerror marks
+   * the slot failed and re-issues the card with the honest unavailable note.
+   * The re-issue reads the failed state and loads nothing further — no
+   * silent retry loop.
+   */
+  function loadSnapshot(recordId, url, slotEntry) {
+    const make =
+      ImageLoader ||
+      (typeof Image === 'function' ? () => new Image() : () => null);
+    const img = make();
+    if (!img) {
+      // No image capability here (headless, or an injected loader refused):
+      // the honest unavailable note stands in, never a placeholder.
+      slotEntry.state = 'failed';
+      publishCard();
+      return;
+    }
+    img.onload = () => {
+      slotEntry.slot.frame = img;
+      slotEntry.slot.stamp = now();
+      slotEntry.state = 'ok';
+      render();
+    };
+    img.onerror = () => {
+      slotEntry.slot.frame = null;
+      slotEntry.slot.stamp = 0;
+      slotEntry.state = 'failed';
+      publishCard();
+    };
+    img.src = url;
   }
 
   /**
@@ -259,7 +343,12 @@ export function createSparrowMapLayer({
           t('Time: {time}', { time: new Date(record.atMs).toISOString() }),
         );
       const snapUrl = snapshotUrlOf(record);
-      if (snapUrl) details.push(t('Snapshot: {url}', { url: snapUrl }));
+      if (snapUrl) {
+        details.push(t('Snapshot: {url}', { url: snapUrl }));
+        // The image's own label, beside its URL: what the picture is and is
+        // not. It never implies the picture identifies anyone or anything.
+        details.push(t('SparrowMap snapshot — a record, not a live feed'));
+      }
       details.push(
         t(
           'Public record — a government vehicle doing public work on a public road',

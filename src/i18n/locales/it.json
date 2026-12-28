@@ -5814,6 +5814,8 @@
   "Evidence: {evidence}": "Evidenza: {evidence}",
   "Time: {time}": "Ora: {time}",
   "Snapshot: {url}": "Istantanea: {url}",
+  "SparrowMap snapshot — a record, not a live feed": "Istantanea SparrowMap — un record, non un feed live",
+  "Snapshot unavailable": "Istantanea non disponibile",
   "Public record — a government vehicle doing public work on a public road": "Registro pubblico — un veicolo governativo che svolge lavoro pubblico su una strada pubblica",
   "Government vehicle record": "Registro di veicolo governativo",
   "Anonymous — never an identity": "Anonimo — mai un'identità",
