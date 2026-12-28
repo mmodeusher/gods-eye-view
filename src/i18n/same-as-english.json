@@ -70,7 +70,8 @@
     "▲ {frp} MW",
     "{n} MW",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap"
   ],
   "de": [
     "1 min/s",
@@ -353,7 +354,10 @@
     "{n} min",
     "{n} ac",
     "{area} · {span}",
-    "DETAILS"
+    "DETAILS",
+    "SparrowMap",
+    "Online",
+    "Name: {name}"
   ],
   "es": [
     "1 min/s",
@@ -581,7 +585,8 @@
     "Visual",
     "{n} ac",
     "{area} · {span}",
-    "Plausible"
+    "Plausible",
+    "SparrowMap"
   ],
   "fr": [
     "1 min/s",
@@ -891,7 +896,10 @@
     "HUD",
     "Guide",
     "Style",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap",
+    "Police",
+    "Public"
   ],
   "it": [
     "1 min/s",
@@ -1177,7 +1185,9 @@
     "REPLAY",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap",
+    "Online"
   ],
   "ja": [
     "1090 MHz",
@@ -1287,7 +1297,8 @@
     "Wikidata",
     "Wikipedia",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap"
   ],
   "pt": [
     "1 min/s",
@@ -1521,7 +1532,9 @@
     "Status",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap",
+    "Online"
   ],
   "ru": [
     "1900–1945",
@@ -1581,7 +1594,8 @@
     "{time} UTC",
     "{utc} UTC",
     "KEYHOLE",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap"
   ],
   "sv": [
     "1 min/s",
@@ -1805,7 +1819,9 @@
     "{name} − {km} km",
     "polygon",
     "{time} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap",
+    "Online"
   ],
   "uk": [
     "1900–1945",
@@ -1858,7 +1874,8 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1963,7 +1980,8 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2068,7 +2086,8 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap"
   ],
   "he": [
     "1090 MHz",
@@ -2195,6 +2214,7 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{area} · {span}"
+    "{area} · {span}",
+    "SparrowMap"
   ]
 }

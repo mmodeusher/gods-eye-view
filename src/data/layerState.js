@@ -515,6 +515,8 @@ const OPTION_GROUPS = Object.freeze({
       },
     ),
   ]),
+  // SparrowMap's optional 60-second refresh; off means on-demand only.
+  'sparrow-map': Object.freeze([booleanOption('autoRefresh', 'r', true)]),
   traffic: Object.freeze([
     enumOption('roadMode', 'r', null, ['tomtom', 'osm', 'hybrid'], {
       tomtom: 't',
@@ -1000,6 +1002,12 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
   Object.freeze({ id: 'sea-marks', token: '6', disposition: 'enabled-only' }),
   Object.freeze({ id: 'shipwrecks', token: '01', disposition: 'enabled-only' }),
   Object.freeze({ id: 'ski-pistes', token: '7', disposition: 'enabled-only' }),
+  Object.freeze({
+    id: 'sparrow-map',
+    token: '03',
+    disposition: 'enabled+options',
+    optionOwner: 'sparrow-map',
+  }),
   Object.freeze({
     id: 'street-level',
     token: '0',

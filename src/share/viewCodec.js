@@ -377,6 +377,7 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     international: true,
   }),
   'wildlife-sightings': Object.freeze({ confirmed: false, taxa: 'all' }),
+  'sparrow-map': Object.freeze({ autoRefresh: true }),
 });
 
 /** The frozen meaning of an omitted option; unlisted options are always written. */

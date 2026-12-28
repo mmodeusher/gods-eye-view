@@ -505,6 +505,9 @@ export const VOICE_OFF_LAYERS = Object.freeze({
   news: 'browsed in the News panel; voice tools are a later step',
   'wildlife-sightings':
     'community observation layer; no room in the prompt budget',
+  // Same budget: the volunteer camera network's public record waits too.
+  'sparrow-map':
+    'volunteer camera-network record; no room in the prompt budget',
   rail: 'train layer; no room in the prompt budget, and "trains" still names transit',
 });
 
