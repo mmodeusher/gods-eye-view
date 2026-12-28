@@ -60,6 +60,7 @@ export class AnnotationMetadataPanel {
     // Inner container holds header + content together (matching right rail pattern)
     const inner = document.createElement('div');
     inner.className = 'annotation-metadata-panel-inner';
+    inner.setAttribute('data-rail-scroller', '');
 
     // Header inside inner container — must be inside for proper scrolling behavior
     const header = document.createElement('div');
