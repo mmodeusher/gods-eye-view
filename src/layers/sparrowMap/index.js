@@ -215,6 +215,23 @@ export function createSparrowMapLayer({
     render();
   }
 
+  /**
+   * A record by either of the ids it travels under: its composite pick key
+   * (`<kind>:<id>`) or its raw id. Both are real — the pick resolves the
+   * first, a card's identity carries the second — so both answer honestly.
+   */
+  function findRecord(id) {
+    const raw = String(id ?? '');
+    if (!raw) return null;
+    return (
+      _records.get(raw) ??
+      _records.get(`government:${raw}`) ??
+      _records.get(`anonymous:${raw}`) ??
+      _records.get(`camera:${raw}`) ??
+      null
+    );
+  }
+
   // ---- selection card ----------------------------------------------------
   function publishCard() {
     if (!canSelect()) return;
@@ -243,6 +260,29 @@ export function createSparrowMapLayer({
       SELECTED_CARD_SOURCE_OPTIONS,
     );
     overlayHost.setVisible(SPARROWMAP_OVERLAY_SOURCE_ID, true);
+    // The entity card's hero is where the snapshot lives: announce the pick
+    // so the context rail's owner (the entity-context bridge, which owns
+    // store access) opens the card and shows the published frame at a real
+    // size. Only where the source published one — anonymous passes and
+    // cameras never announce a media surface (their privacy design). The
+    // layer stays store-free by the package boundary; this is its seam.
+    if (
+      typeof window !== 'undefined' &&
+      record.kind === 'government' &&
+      snapshotUrlOf(record)
+    ) {
+      window.dispatchEvent(
+        new CustomEvent('sparrow:record-selected', {
+          detail: {
+            layerId: 'sparrow-map',
+            id: _selectedId,
+            label: title,
+            lat: record.lat,
+            lon: record.lon,
+          },
+        }),
+      );
+    }
   }
 
   /**
@@ -637,13 +677,13 @@ export function createSparrowMapLayer({
 
     /** Loaded records as plain JSON-safe objects, for tools and QA. */
     /**
-     * The record behind a pick id, as honest facts for other surfaces (the
-     * entity card's hero reads the snapshot through snapshotFor). Null when
-     * the id is unknown or the layer has no data.
+     * The record behind an id, as honest facts for other surfaces. A record
+     * travels under two ids — its composite pick key (`government:7`) and
+     * its raw id (`7`, the one a card's identity carries) — so both answer.
+     * Null when the id is unknown or the layer has no data.
      */
     recordFor(id) {
-      const record = _records.get(String(id));
-      return record ?? null;
+      return findRecord(id);
     },
 
     /**
@@ -652,7 +692,7 @@ export function createSparrowMapLayer({
      * cameras never do (their privacy design), stray fields included.
      */
     snapshotFor(id) {
-      const record = _records.get(String(id));
+      const record = findRecord(id);
       if (!record || record.kind !== 'government') return null;
       return snapshotUrlOf(record);
     },

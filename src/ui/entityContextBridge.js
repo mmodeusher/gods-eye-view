@@ -2208,6 +2208,16 @@ export function installEntityContext({
   };
   doc?.addEventListener(CCTV_SELECTED_EVENT, onCameraPicked);
 
+  // A SparrowMap pick whose source published a snapshot announces itself so
+  // its card opens here — the context rail's hero shows the frame at a real
+  // size. The layer stays store-free by the package boundary; this is the
+  // seam that opens the card.
+  const onSparrowPicked = ({ detail }) => {
+    if (!detail?.id || inCockpit()) return;
+    store.open(detail);
+  };
+  globalThis.addEventListener?.('sparrow:record-selected', onSparrowPicked);
+
   // An accepted photo pick reveals its card. Viewer steps advance their
   // existing card without changing the visible panel or phone sheet.
   let photoRequest = null;
@@ -2518,6 +2528,10 @@ export function installEntityContext({
     clearTimeout(followCheck);
     globalThis.removeEventListener?.('gev:entity-selected', onSelected);
     doc?.removeEventListener?.(CCTV_SELECTED_EVENT, onCameraPicked);
+    globalThis.removeEventListener?.(
+      'sparrow:record-selected',
+      onSparrowPicked,
+    );
     doc?.removeEventListener?.(STREET_LEVEL_PHOTO_EVENT, onStreetPhoto);
     doc?.removeEventListener?.(
       STREET_LEVEL_PHOTO_REQUEST_EVENT,

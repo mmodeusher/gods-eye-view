@@ -1,3 +1,4 @@
+import '../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
@@ -434,4 +435,52 @@ test('the row states how many records the source published snapshots for', async
   assert.ok(entry, 'the legend states snapshot visibility');
   assert.equal(entry.count, 0, 'none published, none claimed');
   without.layer.destroy();
+});
+
+test('a pick with a published snapshot announces itself for the card seam; others never do', async () => {
+  const opened = [];
+  const listener = (event) => opened.push(event.detail);
+  window.addEventListener('sparrow:record-selected', listener);
+  const h = harness();
+  h.layer.enable();
+  await h.layer.update();
+  h.pick('government:1');
+  h.handlers[0].click({ x: 0, y: 0 });
+  assert.equal(opened.length, 1, 'the government record announced its pick');
+  assert.equal(opened[0].layerId, 'sparrow-map');
+  assert.equal(opened[0].id, 'government:1');
+  assert.equal(opened[0].label, 'Government vehicle record');
+  h.pick('anonymous:2');
+  h.handlers[0].click({ x: 0, y: 0 });
+  h.pick('camera:n_pub');
+  h.handlers[0].click({ x: 0, y: 0 });
+  assert.equal(
+    opened.length,
+    1,
+    'anonymous and cameras never announce a media surface',
+  );
+  window.removeEventListener('sparrow:record-selected', listener);
+  h.layer.destroy();
+});
+
+test('the snapshot accessor answers a raw record id as well as the pick key', async () => {
+  const h = harness();
+  h.layer.enable();
+  await h.layer.update();
+  // A card's identity carries the raw id; the pick carries the composite key.
+  assert.equal(
+    h.layer.snapshotFor('1'),
+    'https://map.sparrowmap.com/snap/1798386753_dd81ef72.jpg',
+    'the raw id answers',
+  );
+  assert.equal(
+    h.layer.snapshotFor('government:1'),
+    'https://map.sparrowmap.com/snap/1798386753_dd81ef72.jpg',
+    'the pick key answers',
+  );
+  assert.equal(h.layer.snapshotFor('2'), null, 'anonymous never, by raw id');
+  assert.equal(h.layer.recordFor('1').kind, 'government');
+  assert.equal(h.layer.snapshotFor(''), null);
+  assert.equal(h.layer.snapshotFor(null), null);
+  h.layer.destroy();
 });

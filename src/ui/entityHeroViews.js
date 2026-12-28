@@ -96,6 +96,7 @@ export function heroKindOf({
   model,
   position,
   mapped = position,
+  sparrow = false,
 }) {
   if (placeStreet) return 'place-street';
   if (kind === 'aircraft' && (photo || route || model)) return 'flight';
@@ -104,6 +105,10 @@ export function heroKindOf({
   if (layerId === 'satellites' && position) return 'satellite';
   if (layerId === 'cctv') return 'camera';
   if (layerId === 'street-level') return 'street';
+  // A SparrowMap record shows its published snapshot as the hero — only
+  // where the source published one; without one the hero falls through to
+  // the other views or the placeholder, never an empty box.
+  if (layerId === 'sparrow-map' && sparrow) return 'sparrow-snapshot';
   // Use a close-up only where the imagery covers the item's position.
   if (mapped) return 'map';
   if (kind === 'vessel' && photoNotice) return 'photo';

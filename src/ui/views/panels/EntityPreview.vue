@@ -112,6 +112,18 @@ const photoNotice = computed(() => {
 });
 const photoView = computed(() => photoAvailable.value || Boolean(photoNotice.value));
 const onPhotoError = (event) => (failedPhoto.value = event.currentTarget.getAttribute('src'));
+// The snapshot a SparrowMap record's source published for it (government
+// records only), read through the layer's own accessor: the hero shows it at
+// a real size in the context rail; a failed load leaves the honest note,
+// never an empty box and never a substitute picture.
+const sparrowSnapshot = computed(() => {
+  const id = card.value?.identity?.id;
+  if (card.value?.layerId !== 'sparrow-map' || !id) return null;
+  if (cards.layerOff?.('sparrow-map')) return null;
+  return cards.layerModule?.('sparrow-map')?.snapshotFor?.(id) ?? null;
+});
+const sparrowFailed = ref('');
+const onSparrowError = (event) => (sparrowFailed.value = event.currentTarget.getAttribute('src'));
 /** Set by a switch asked for within one item: the next change of view holds the last one. */
 let holdNext = false;
 // A lookup without a photo adds its photo view only to a 'flight' or
@@ -176,6 +188,7 @@ const heroKind = computed(() =>
     model: modelKnown.value,
     position: mapsAllowed.value && hasPosition.value,
     mapped: mapPosition.value,
+    sparrow: Boolean(sparrowSnapshot.value),
   }),
 );
 
@@ -467,6 +480,24 @@ onBeforeUnmount(() => {
     </p>
     <SatelliteGroundView v-else-if="heroKind === 'satellite'" :key="`ground-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :swath-km="swathKm" :norad-id="satelliteNoradId" :ground-track="satelliteGroundTrack" />
     <CctvPreview v-else-if="heroKind === 'camera'" :camera-id="card.identity?.id || ''" :shown="contextViewShown && onScreen" :page-shown="pageShown" />
+    <figure
+      v-else-if="heroKind === 'sparrow-snapshot'"
+      class="entity-hero__layer entity-hero__photo is-shown"
+    >
+      <img
+        v-if="sparrowSnapshot && sparrowSnapshot !== sparrowFailed"
+        :key="sparrowSnapshot"
+        :src="sparrowSnapshot"
+        :alt="t('SparrowMap snapshot — a record, not a live feed')"
+        v-on="{ error: onSparrowError }"
+      />
+      <small v-if="sparrowSnapshot && sparrowSnapshot !== sparrowFailed">
+        {{ t('SparrowMap snapshot — a record, not a live feed') }}
+      </small>
+      <p v-else class="entity-hero__photo-state is-shown">
+        {{ t('Snapshot unavailable') }}
+      </p>
+    </figure>
     <StreetViewHero v-else-if="heroKind === 'street'" :card="card" />
     <UiButton v-else-if="heroKind === 'place-street'" :key="`place-street-${placePhoto.id}`" class="entity-hero__layer entity-hero__photo entity-hero__place-street is-shown" :title="t('Street-level photo')" :label="t('Open street-level photo')" :aria-describedby="placePhotoCredit ? 'place-street-credit' : undefined" @click="openPlacePhoto">
       <img crossorigin="anonymous" :src="placePhoto.still" alt="" referrerpolicy="no-referrer" v-on="{ error: rejectPlaceStill }" />

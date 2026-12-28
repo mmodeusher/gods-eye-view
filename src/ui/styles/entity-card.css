@@ -4976,7 +4976,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   [data-hero='satellite'],
   [data-hero='photo'],
   [data-hero='place-street'],
-  [data-hero='map']
+  [data-hero='map'],
+  [data-hero='sparrow-snapshot']
 ) {
   height: 168px;
   background: radial-gradient(
@@ -5018,6 +5019,12 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* A SparrowMap snapshot is evidence, not decoration: it is never cropped,
+   so its frame shows whole (contain) inside the hero box. */
+.entity-hero[data-hero='sparrow-snapshot'] .entity-hero__photo img {
+  object-fit: contain;
 }
 
 .entity-hero__photo small {

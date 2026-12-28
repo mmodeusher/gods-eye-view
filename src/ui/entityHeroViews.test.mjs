@@ -272,3 +272,32 @@ test('past the tile map’s ±85.05° an item has no close-up map', () => {
   assert.equal(onTileMap(85.06), false);
   assert.equal(onTileMap(-89), false);
 });
+
+test('a SparrowMap record shows its published snapshot as the hero, and only with one', () => {
+  assert.equal(
+    heroKindOf({ kind: 'vehicle', layerId: 'sparrow-map', sparrow: true }),
+    'sparrow-snapshot',
+    'the hero shows where the source published a snapshot',
+  );
+  assert.equal(
+    heroKindOf({ kind: 'vehicle', layerId: 'sparrow-map' }),
+    'none',
+    'without a published snapshot there is no hero, never an empty box',
+  );
+  assert.equal(
+    heroKindOf({ kind: 'vehicle', layerId: 'sparrow-map', position: true }),
+    'map',
+    'a positioned record without a snapshot falls through to the close-up',
+  );
+  // Other layers keep their heroes untouched.
+  assert.equal(heroKindOf({ kind: 'vehicle', layerId: 'cctv' }), 'camera');
+  assert.equal(
+    heroKindOf({
+      kind: 'vessel',
+      layerId: 'ais-live-vessels',
+      photo: true,
+      position: true,
+    }),
+    'photo',
+  );
+});
