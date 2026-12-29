@@ -7,7 +7,9 @@ import { useRadioStore } from '../../stores/radio.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { useDisplayStore } from '../../stores/display.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiToggle from '../../kit/UiToggle.vue';
 
 // The Cockpit's Display and Radio launchers and their popovers, and the
 // desktop look's rail, whose icons stay at the edge and open one panel at a
@@ -56,8 +58,8 @@ const radioLabel = computed(() =>
       <div class="cockpit-utility-launcher" data-cockpit-launcher="display">
         <span>{{ t('DISPLAY') }}</span>
         <span class="cockpit-utility-divider" aria-hidden="true"></span>
-        <UiButton v-if="open.display" class="cockpit-utility-collapse" :aria-label="t('Collapse panel')" :title="t('Collapse panel')" @click="act('toggleCockpitUtility', 'display', { returnFocus: true })">−</UiButton>
-        <UiButton id="cockpit-display-toggle-btn" class="cockpit-utility-glyph" :aria-expanded="String(open.display)" aria-controls="cockpit-display-panel" :aria-label="displayLabel" :title="displayLabel">{{ open.display ? '▶' : '◀' }}</UiButton>
+        <UiButton v-if="open.display" class="cockpit-utility-collapse" :aria-label="t('Collapse panel')" :title="t('Collapse panel')" @click="act('toggleCockpitUtility', 'display', { returnFocus: true })"><UiIcon name="remove" :size="16" /></UiButton>
+        <UiButton id="cockpit-display-toggle-btn" class="cockpit-utility-glyph" :aria-expanded="String(open.display)" aria-controls="cockpit-display-panel" :aria-label="displayLabel" :title="displayLabel"><UiIcon :name="open.display ? 'arrow_right' : 'arrow_left'" :size="16" /></UiButton>
       </div>
       <div id="cockpit-display-panel" class="cockpit-utility-popover ui-scroll" v-class-toggle="{ 'uses-shared-display-controls': !!cockpitPortal }" role="group" :aria-label="t('Cockpit display options')" :hidden="!open.display">
         <div class="cockpit-display-slot" data-cockpit-display-slot="hud"></div>
@@ -70,11 +72,15 @@ const radioLabel = computed(() =>
       <div class="cockpit-utility-launcher" data-cockpit-launcher="radio">
         <span>{{ t('RADIO') }}</span>
         <span class="cockpit-utility-divider" aria-hidden="true"></span>
-        <UiButton v-if="open.radio" class="cockpit-utility-collapse" :aria-label="t('Collapse panel')" :title="t('Collapse panel')" @click="act('toggleCockpitUtility', 'radio', { returnFocus: true })">−</UiButton>
-        <UiButton id="cockpit-radio-toggle-btn" @click="act('toggleCockpitRadio')" class="cockpit-utility-glyph" :aria-expanded="String(open.radio)" aria-controls="cockpit-radio-panel" :aria-label="radioLabel" :title="radioLabel">{{ open.radio ? '▶' : '◀' }}</UiButton>
+        <UiButton v-if="open.radio" class="cockpit-utility-collapse" :aria-label="t('Collapse panel')" :title="t('Collapse panel')" @click="act('toggleCockpitUtility', 'radio', { returnFocus: true })"><UiIcon name="remove" :size="16" /></UiButton>
+        <UiButton id="cockpit-radio-toggle-btn" @click="act('toggleCockpitRadio')" class="cockpit-utility-glyph" :aria-expanded="String(open.radio)" aria-controls="cockpit-radio-panel" :aria-label="radioLabel" :title="radioLabel"><UiIcon :name="open.radio ? 'arrow_right' : 'arrow_left'" :size="16" /></UiButton>
       </div>
       <div id="cockpit-radio-panel" class="cockpit-utility-popover" role="group" :aria-label="t('Radio')" :hidden="!open.radio">
-        <UiButton id="cockpit-radio-enable-btn" @click="act('toggleRadio', 'cockpit')" class="panel-layer-toggle" :pressed="Boolean(cockpit?.enable.active)" pressed-class="active" :aria-label="cockpit?.enable.label" :aria-disabled="cockpit ? String(cockpit.enable.busy) : undefined" :aria-busy="cockpit ? String(cockpit.enable.busy) : undefined">{{ cockpit ? cockpit.enable.text : t('ENABLE') }}</UiButton>
+        <div class="cockpit-radio-power">
+          <strong class="cockpit-radio-station">{{ t('Radio') }}</strong>
+          <span class="cockpit-radio-live" role="status"><UiChip v-if="cockpit?.enable.status" id="cockpit-radio-status">{{ cockpit.enable.status }}</UiChip></span>
+          <UiToggle id="cockpit-radio-enable-btn" @click="act('toggleRadio', 'cockpit')" :pressed="Boolean(cockpit?.enable.active)" pressed-class="active" :label="t('Radio')" :title="cockpit ? cockpit.enable.label : t('Enable Radio')" :aria-disabled="cockpit ? String(cockpit.enable.busy) : undefined" :aria-busy="cockpit ? String(cockpit.enable.busy) : undefined" />
+        </div>
         <div id="cockpit-radio-mini"></div>
         <div id="cockpit-radio-stations"></div>
       </div>

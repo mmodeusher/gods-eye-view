@@ -65,7 +65,7 @@ test('Context async action buttons remain focused while busy', () => {
     'utf8',
   );
   const cockpitEnable = cockpitRadio.match(
-    /<UiButton id="cockpit-radio-enable-btn"[^>]*>/,
+    /<UiToggle id="cockpit-radio-enable-btn"[^>]*>/,
   )?.[0];
   assert.ok(cockpitEnable, 'Cockpit Radio Enable button is missing');
   assert.doesNotMatch(cockpitEnable, /disabled(?!=")|:disabled/);
@@ -114,6 +114,8 @@ test('Context header holds its title, search, expand, edge switch and collapse c
     'button.panel-edge-btn',
     'span.material-symbols-outlined',
     'button.panel-collapse-btn',
+    // Its glyph is an icon too.
+    'span.material-symbols-outlined',
   ]);
 });
 

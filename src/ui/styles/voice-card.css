@@ -187,24 +187,23 @@
   letter-spacing: 0.02rem;
 }
 
-.gev-voice-card-step::before {
-  content: '◻';
+/* A step's state mark (a UiIcon, VoiceCard.vue), coloured by the state. */
+.gev-voice-card-step-mark {
   color: var(--text-dim);
+  font-size: 0.8rem;
+  line-height: 1.05;
 }
 
-.gev-voice-card-step[data-status='running']::before {
-  content: '◌';
+.gev-voice-card-step[data-status='running'] .gev-voice-card-step-mark {
   color: #ffc46b;
 }
 
-.gev-voice-card-step[data-status='done']::before {
-  content: '✓';
+.gev-voice-card-step[data-status='done'] .gev-voice-card-step-mark {
   color: var(--accent);
 }
 
-.gev-voice-card-step[data-status='failed']::before,
-.gev-voice-card-step[data-status='cancelled']::before {
-  content: '✕';
+.gev-voice-card-step:is([data-status='failed'], [data-status='cancelled'])
+  .gev-voice-card-step-mark {
   color: #ff8f9d;
 }
 
@@ -236,9 +235,10 @@
   gap: 0.25rem;
 }
 
-/* A UiChip in the card's own type: the card's line height and weight, not
-   the shared chip's (chip.css). */
+/* A UiChip in the card's own type and size: the card's line height and
+   weight, not the shared chip's (chip.css). */
 .gev-voice-card-chip {
+  min-height: 0;
   padding: 0.08rem 0.3rem;
   color: var(--text-secondary);
   border: 1px solid rgba(54, 220, 255, 0.3);
@@ -595,11 +595,10 @@ body.recording-mode .gev-pointer-reticle {
 }
 #gev-voice-control
   .gev-voice-panel
-  :is(.gev-voice-panel-header button, select, input[type='number']) {
+  :is(.gev-voice-panel-header button, input[type='number']) {
   min-height: 2rem;
   box-sizing: border-box;
   color: var(--text-primary);
-  /* background-color, so a .gev-field select keeps its chevron. */
   background-color: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--glass-border);
   border-radius: 0.3rem;
@@ -655,18 +654,10 @@ body.recording-mode .gev-pointer-reticle {
   color: var(--text-primary);
 }
 .gev-voice-preference-toggle {
-  flex-direction: row-reverse;
   justify-content: space-between;
   min-height: 2.75rem;
   font-weight: 600;
   cursor: pointer;
-}
-.gev-voice-preference-toggle input {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--voice-panel-accent, var(--accent));
 }
 .gev-voice-setting-title {
   margin-bottom: 0.4rem;
@@ -685,8 +676,6 @@ body.recording-mode .gev-pointer-reticle {
 #gev-voice-timeout-select {
   flex: 1 1 auto;
   min-width: 0;
-  padding-block: 0;
-  padding-inline: 0.45rem 22px;
 }
 #gev-voice-timeout-input {
   flex: 0 0 4.5rem;

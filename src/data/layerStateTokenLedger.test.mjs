@@ -78,8 +78,8 @@ function withPublishedBase(
 }
 
 // The ledger before Wildlife Sightings took the last digit and News,
-// Shipwrecks, Rail and SparrowMap the first pairs, for the allocation
-// rules written against it.
+// Shipwrecks, Rail, US TFRs and SparrowMap the first pairs, for the
+// allocation rules written against it.
 const beforeLastDigitRows = reservationRows.filter(
   ([id]) =>
     ![
@@ -88,6 +88,7 @@ const beforeLastDigitRows = reservationRows.filter(
       'shipwrecks',
       'rail',
       'sparrow-map',
+      'us-tfr',
     ].includes(id),
 );
 
@@ -130,6 +131,11 @@ function writeCodecFixture(cwd, rows, entries) {
       /  Object\.freeze\(\{\s*id: 'sparrow-map',[\s\S]*?\}\),\n/,
       '',
     );
+  if (!rows.some(([id]) => id === 'us-tfr'))
+    source = source.replace(
+      /  Object\.freeze\(\{\s*id: 'us-tfr',[\s\S]*?\}\),\n/,
+      '',
+    );
   const registryEnd = ']);\n\nexport const REGISTERED_LAYER_IDS';
   assert.equal(source.split(registryEnd).length, 2);
   const additions = entries
@@ -169,7 +175,8 @@ test('reservation ledger is complete, pinned, and rejects duplicate or malformed
       news: '00',
       shipwrecks: '01',
       rail: '02',
-      'sparrow-map': '03',
+      'sparrow-map': '05',
+      'us-tfr': '03',
     },
   );
   assert.throws(

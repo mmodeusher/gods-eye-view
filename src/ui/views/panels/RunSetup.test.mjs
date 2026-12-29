@@ -47,14 +47,14 @@ const found = defineTool({
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function mount(t, { controls = [], geometry = ['polygon'], setupPanel } = {}) {
+function mount(t, { controls = [], scopes = ['aoi', 'scene'], geometry = ['polygon'], setupPanel } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'dark_ships',
     tool: 'find_ships',
     title: 'Dark ships',
     group: 'detect',
-    appliesTo: { scopes: ['aoi', 'scene'], geometry },
+    appliesTo: { scopes, geometry },
     controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }, ...controls],
     ...(setupPanel ? { setupPanel } : {}),
   });
@@ -436,7 +436,7 @@ test('a Category of ticks: one ticked reads its name, several Selected: N, all o
   store.openSetup('dark_ships');
   await nextTick();
   const field = () => $('[data-param="category"] .run-setup__picks');
-  assert.equal(text(field()), 'Imaging');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Imaging');
   assert.equal(field().getAttribute('aria-expanded'), 'false');
   assert.equal($('[data-param="category"] .run-setup__picks-list'), null);
   field().click();
@@ -450,16 +450,16 @@ test('a Category of ticks: one ticked reads its name, several Selected: N, all o
   assert.deepEqual(boxes().map((box) => box.checked), [false, true, false]);
   boxes()[2].click();
   await nextTick();
-  assert.equal(text(field()), 'Selected: 2', 'the list stays open for more ticks');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Selected: 2', 'the list stays open for more ticks');
   assert.ok($('[data-param="category"] .run-setup__picks-list'));
   boxes()[0].click();
   await nextTick();
-  assert.equal(text(field()), 'Any', 'all ticked');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Any', 'all ticked');
   for (const index of [0, 1, 2]) {
     boxes()[index].click();
     await nextTick();
   }
-  assert.equal(text(field()), 'Any', 'none ticked runs like all');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Any', 'none ticked runs like all');
   boxes()[1].click();
   await nextTick();
   boxes()[0].click();
@@ -1145,10 +1145,21 @@ test('a heading names a group of ticks, and goes with them when they hide', asyn
   // Above the first of its ticks, the ticks after it under it.
   assert.equal(heading.nextElementSibling.dataset.param, 'avoid_tolls');
   assert.equal($$('.run-setup__heading').length, 1);
-  const drive = $('[data-param="drive"] input');
-  drive.checked = false;
-  drive.dispatchEvent(new Event('change'));
+  $('[data-param="drive"] .ui-switch').click();
   await nextTick();
   assert.equal($('.run-setup__heading'), null);
   assert.equal($('[data-param="avoid_tolls"]'), null);
+});
+
+test('a workflow that takes areas and no view runs on This view as its rectangle', async (t) => {
+  const { store } = mount(t, { scopes: ['aoi'] });
+  store.openSetup('dark_ships', { scopeKey: 'view' });
+  await nextTick();
+  submit();
+  await tick();
+  assert.equal(store.runs.length, 1, text($('.run-setup')));
+  const { scope } = store.runs[0].resolvedInput;
+  assert.equal(scope.geometry, 'polygon');
+  assert.equal(scope.name, 'This view');
+  assert.deepEqual(scope.outline.coordinates[0], [[4, 51], [4, 52], [5, 52], [5, 51], [4, 51]]);
 });

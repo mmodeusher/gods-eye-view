@@ -98,6 +98,10 @@ onBeforeUnmount(() => store.dropViewSaver(saveView));
 // the item they are on: no position the card withholds or blurs.
 const hostSections = shallowRef(_contextCardSections());
 onBeforeUnmount(_onContextCardSections((list) => (hostSections.value = list)));
+const hostSectionsAt = (place) =>
+  card.value?.place?.drawn || contextNeedle.value || props.embedded
+    ? []
+    : hostSections.value.filter((section) => section.place === place);
 const hostItem = computed(() => {
   if (!card.value) return null;
   const exact = !locationWithheld.value && !card.value.obscured;
@@ -825,6 +829,7 @@ watch(
             <span>{{ card.warnings.map((warning, index) => sayWords(card.warningWords?.[index], warning)).join(' · ') }}</span>
           </div>
 
+          <component :is="section.component" v-for="section in hostSectionsAt('head')" :key="section.key" :item="hostItem" />
           <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :after="placeAfterEl" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="head" />
           <div v-if="stripTiles.length && !contextNeedle && !hazard" class="entity-card__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${stripTiles.length}, minmax(0, 1fr))` }">
@@ -867,7 +872,7 @@ watch(
               <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
                 <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
               </UiButton>
-              <UiButton v-if="backRunId" class="entity-card__action" data-entity-action="back-to-run" @click="backToRun"><span aria-hidden="true">‹</span> {{ t('Back to the run') }}</UiButton>
+              <UiButton v-if="backRunId" class="entity-card__action" data-entity-action="back-to-run" @click="backToRun"><UiIcon name="chevron_left" directional :size="14" />{{ t('Back to the run') }}</UiButton>
             </div>
             <div class="entity-card__action-row entity-card__action-row--joined">
               <UiButton v-if="store.canFollow()" class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'follow' && !store.isFollowing() }" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.toggleFollow()">
@@ -898,7 +903,7 @@ watch(
           </div>
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
-          <template v-if="!card.place?.drawn && !contextNeedle && !embedded"><component :is="section.component" v-for="section in hostSections" :key="section.key" :item="hostItem" /></template>
+          <component :is="section.component" v-for="section in hostSectionsAt('actions')" :key="section.key" :item="hostItem" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>
@@ -941,7 +946,7 @@ watch(
               </template>
             </dl>
             <div v-if="!contextNeedle && card.links.length" class="entity-card__links">
-              <a v-for="link in card.links" :key="link.kind" :href="link.href" target="_blank" rel="noopener noreferrer">{{ t(link.label) }} ↗</a>
+              <a v-for="link in card.links" :key="link.kind" :href="link.href" target="_blank" rel="noopener noreferrer">{{ t(link.label) }} <UiIcon name="arrow_outward" :size="12" /></a>
             </div>
           </details>
           <StreetLevelCardControls :photo-id="card.identity?.id || ''" v-if="card.layerId === 'street-level' && !contextNeedle" :provider-id="streetPhoto?.providerId || ''" />
@@ -967,9 +972,9 @@ watch(
             {{ acartiaCredit }} · {{ t('CC BY 4.0') }}
           </p>
           <div v-if="acartiaCredit || card.observationHref || card.wildlifeViewingGuidance" class="entity-card__attribution-links">
-            <a v-if="acartiaCredit" href="https://acartia.io/" target="_blank" rel="noopener noreferrer">{{ t('Acartia') }} ↗</a>
-            <a v-if="card.observationHref" :href="card.observationHref" target="_blank" rel="noopener noreferrer">{{ t('iNaturalist') }} ↗</a>
-            <a v-if="card.wildlifeViewingGuidance" href="https://www.bewhalewise.org" target="_blank" rel="noopener noreferrer">{{ t('Be Whale Wise') }} ↗</a>
+            <a v-if="acartiaCredit" href="https://acartia.io/" target="_blank" rel="noopener noreferrer">{{ t('Acartia') }} <UiIcon name="arrow_outward" :size="12" /></a>
+            <a v-if="card.observationHref" :href="card.observationHref" target="_blank" rel="noopener noreferrer">{{ t('iNaturalist') }} <UiIcon name="arrow_outward" :size="12" /></a>
+            <a v-if="card.wildlifeViewingGuidance" href="https://www.bewhalewise.org" target="_blank" rel="noopener noreferrer">{{ t('Be Whale Wise') }} <UiIcon name="arrow_outward" :size="12" /></a>
           </div>
 
           <RouteProfile

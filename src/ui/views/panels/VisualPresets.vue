@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { STYLE_PRESET_BUTTONS } from '../../visualPresets.js';
@@ -26,7 +27,7 @@ function selectMapSource(chip) {
   <section class="visual-presets" :aria-label="t('VISUAL PRESETS')">
     <p class="visual-presets__heading">{{ t('Look') }}</p>
     <div class="visual-presets__grid">
-      <UiButton
+      <UiButton size="large"
         v-for="preset in STYLES"
         :key="preset.name"
         class="visual-presets__style"
@@ -36,7 +37,7 @@ function selectMapSource(chip) {
         :title="t(preset.title)"
         @click="display.act('setStyle', preset.name)"
       >
-        <span class="visual-presets__icon" aria-hidden="true">{{ preset.icon }}</span>
+        <UiIcon class="visual-presets__icon" :name="preset.icon" :size="null" />
         <span class="visual-presets__label">{{ t(preset.label) }}</span>
         <kbd class="visual-presets__key">{{ preset.key }}</kbd>
       </UiButton>
@@ -49,6 +50,7 @@ function selectMapSource(chip) {
       <UiButton
         v-for="chip in mapSource?.chips"
         :key="chip.id"
+        variant="chip"
         class="visual-presets__chip"
         :class="{ unavailable: !chip.available }"
         :pressed="Boolean(chip.active)"
@@ -65,7 +67,8 @@ function selectMapSource(chip) {
         <span>{{ layer.label }}</span>
       </div>
       <UiSelect
-        class="visual-presets__layer pp-select gev-field gev-field--compact"
+        class="visual-presets__layer pp-select"
+        size="small"
         :data-map-layer="layer.id"
         :options="layer.options"
         :model-value="layer.value"

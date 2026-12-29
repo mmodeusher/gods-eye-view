@@ -1004,7 +1004,7 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
   Object.freeze({ id: 'ski-pistes', token: '7', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'sparrow-map',
-    token: '03',
+    token: '05',
     disposition: 'enabled+options',
     optionOwner: 'sparrow-map',
   }),
@@ -1031,6 +1031,7 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled+options',
     optionOwner: 'transit',
   }),
+  Object.freeze({ id: 'us-tfr', token: '03', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'weather-cyclones',
     token: 'y',

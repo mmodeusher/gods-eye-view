@@ -276,8 +276,8 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   for (const [id, token] of Object.entries(LEGACY_LAYER_STATE_TOKENS)) {
     assert.equal(LAYER_STATE_TOKEN_RESERVATIONS[id], token);
   }
-  // News holds 00, Shipwrecks 01, Rail 02 and SparrowMap 03, the first
-  // pairs: the next token is 04.
+  // News holds 00, Shipwrecks 01, Rail 02, US TFRs 03 and SparrowMap 05, the
+  // first pairs: the next free token is 04.
   assert.equal(nextLayerStateToken(), '04');
   // The allocation rules below read the ledger before any of them took a pair.
   const beforeNews = { ...LAYER_STATE_TOKEN_RESERVATIONS };
@@ -285,6 +285,7 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   delete beforeNews.shipwrecks;
   delete beforeNews.rail;
   delete beforeNews['sparrow-map'];
+  delete beforeNews['us-tfr'];
   assert.equal(nextLayerStateToken(beforeNews), '00');
   assert.equal(
     nextLayerStateToken({

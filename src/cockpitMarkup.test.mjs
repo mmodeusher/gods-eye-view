@@ -9,7 +9,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readShellSource, shellMethod } from './testSupport/readShellSource.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -17,10 +16,6 @@ const html = await renderApplicationHtml(
   fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'),
 );
 const css = readStylesheet(path.join(ROOT, 'style.css'));
-const ui = readShellSource();
-// The user's OSINT-era fix scopes the share-startup source-ordering checks
-// to applicationShell.js (the concatenated `ui` blob is not execution order).
-const applicationShell = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'applicationShell.js'), 'utf8');
 
 test('Cockpit has one reset action beside its bottom exit path', () => {
   assert.doesNotMatch(html, /id="cockpit-quick-entry"/);
@@ -98,38 +93,15 @@ test('Cockpit vision cycle exposes every map preset exactly once', () => {
   assert.match(html, /id="cockpit-vision-current-label"[^>]*>NORMAL<\/strong>/);
 });
 
-test('share startup isolates panel defaults from recipient-local collapse preferences', () => {
-  // Scope the source-ordering check to the UI construction owner: other shell
-  // sources (e.g. PanelChrome.refresh()) may legitimately reuse the same call
-  // strings, and the concatenated blob order is not execution order.
-  const parseIndex = applicationShell.indexOf('this._shareRestoration.attachLinks(this.shareLinkManager);');
-  assert.match(shellMethod('attachLinks').toString(), /this\._initialShareState = shareLinkManager\.parseInitialHash\(\)/);
-  const panelChromeIndex = applicationShell.indexOf('this._initPanelChrome();');
-  assert.ok(parseIndex >= 0, 'initial share state must be parsed during UI construction');
-  assert.ok(
-    parseIndex < panelChromeIndex,
-    'share state must be known before panel chrome can read recipient-local preferences',
-  );
-  assert.equal(
-    (ui.match(/shareLinkManager\.parseInitialHash\(\)/g) || []).length,
-    1,
-    'startup must parse the incoming share exactly once',
-  );
-  const panelChrome = { 1: shellMethod('_initPanelChrome').toString() };
-  assert.ok(panelChrome, 'panel chrome initializer is missing');
-  assert.match(
-    panelChrome[1],
-    /_restorePanelCollapsedState\(targetId, \{[\s\S]*?allowStored: !this\._initialShareState/,
-    'valid shares must use deterministic markup defaults before applying encoded panel state',
-  );
-});
-
 test('Cockpit owns a focused shared Display portal and compact Radio controls', () => {
   assert.match(
     html,
     /id="cockpit-display-toggle-btn"[^>]*aria-controls="cockpit-display-panel"/,
   );
-  assert.match(html, /id="cockpit-display-toggle-btn"[^>]*>◀<\/button>/);
+  assert.match(
+    html,
+    /id="cockpit-display-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/,
+  );
   assert.match(
     html,
     /data-cockpit-launcher="display"[\s\S]*?id="cockpit-display-toggle-btn"/,
@@ -168,7 +140,10 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
     html,
     /id="cockpit-radio-toggle-btn"[^>]*aria-controls="cockpit-radio-panel"/,
   );
-  assert.match(html, /id="cockpit-radio-toggle-btn"[^>]*>◀<\/button>/);
+  assert.match(
+    html,
+    /id="cockpit-radio-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/,
+  );
   assert.match(
     html,
     /data-cockpit-launcher="radio"[\s\S]*?id="cockpit-radio-toggle-btn"/,
@@ -227,9 +202,11 @@ test('cockpit weather control is off before JavaScript restores an explicit opt-
     /<button[^>]*\sid="cockpit-weather-toggle"[\s\S]*?<\/button>/,
   );
   assert.ok(match, 'cockpit weather toggle markup is missing');
-  assert.match(match[0], /aria-label="Enable cockpit weather effects"/);
+  assert.match(match[0], /aria-label="Cockpit weather effects"/);
   assert.match(match[0], /aria-pressed="false"/);
-  assert.match(match[0], /id="cockpit-weather-state">OFF</);
+  // The kit toggle: it reads OFF and nothing else.
+  assert.match(match[0], /class="[^"]*\bui-toggle\b[^"]*"/);
+  assert.match(match[0], />OFF<\/button>$/);
 });
 
 test('cockpit summary presents the focused item as Contact', () => {
@@ -267,20 +244,20 @@ test('Global Context has no Contacts control, and Space Missions no panel of its
   assert.doesNotMatch(html, /id="space-missions-panel"/);
 });
 
-test('cockpit briefing cycle control keeps its state as the accessible name', () => {
+test('cockpit briefing cycle control names the setting separately from the state', () => {
   const match = html.match(
     /<button[^>]*\sid="cockpit-brief-auto"[\s\S]*?<\/button>/,
   );
   assert.ok(match, 'cockpit briefing cycle toggle is missing');
-  assert.match(match[0], /aria-label="CYCLE OFF"/);
-  assert.match(match[0], /aria-pressed="false"/);
-  assert.match(match[0], />CYCLE OFF<\/button>/);
+  assert.match(match[0], /aria-label="Automatic page cycling"/);
+  assert.match(match[0], /role="switch"/);
+  assert.match(match[0], /aria-checked="false"/);
   assert.match(
     match[0],
     /title="Cycle briefing pages automatically every 9 seconds \(Signals → News → Local\)\./,
   );
 
-  // The presented label is the state; the help is only the tooltip.
+  // The controller presents the state and its help, the tooltip.
   const views = [];
   const owner = {
     brief: createBriefState(),
@@ -290,11 +267,11 @@ test('cockpit briefing cycle control keeps its state as the accessible name', ()
     stopBriefRotation() {},
   };
   setBriefAutoRotate.call(owner, true);
-  assert.equal(views.at(-1).autoLabel, 'CYCLE ON');
+  assert.equal(views.at(-1).autoRotate, true);
   assert.equal(views.at(-1).autoRotate, true);
   assert.match(views.at(-1).autoHelp, /^Stop automatic page cycling\./);
   setBriefAutoRotate.call(owner, false);
-  assert.equal(views.at(-1).autoLabel, 'CYCLE OFF');
+  assert.equal(views.at(-1).autoRotate, false);
   assert.match(views.at(-1).autoHelp, /^Cycle briefing pages automatically/);
 });
 

@@ -7,7 +7,10 @@ import { airportCanLead, createOmnibar, drawAsked, escapeRegExp, readLine, VILLA
 import { CALLSIGN, RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
 import { announcePlacePick } from '../../placePick.js';
 import { placeIdentity } from '../../placeCard.js';
-import { CONTEXT_SHOW_VIEW_EVENT } from '../../contextEvents.js';
+import {
+  CONTEXT_SHOW_VIEW_EVENT,
+  isVisibleDialogElement,
+} from '../../contextEvents.js';
 import { findAirportByCode, isAirportCode } from '../../../data/airports.js';
 import { findMilitaryNames } from '../../../data/militaryNames.js';
 import { lookupMatches } from '../../entityLookup.js';
@@ -23,9 +26,10 @@ import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import { useLocationStore } from '../../stores/location.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { useRunsStore } from '../../stores/runs.js';
-import { defaultParams, scopeFits } from '../../../workflows/registry.js';
+import { defaultParams } from '../../../workflows/registry.js';
 import { workflowRefusal } from '../../omnibarWorkflows.js';
-import { drawnOption, namedAreaOption, placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
+import { namedPlaceScope } from '../../../workflows/placeOutline.js';
+import { drawnOption, namedAreaOption, runnableScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -1076,6 +1080,12 @@ async function runWorkflowRow(item, signal, current) {
   const def = workflows.value.find((entry) => entry.workflowId === item.workflowId);
   const name = translateKnown(def?.title ?? '');
   const refuse = (text) => new ActionFailed(text, { translated: true });
+  if (item.setup) {
+    // A phrase that sets params ("next iss pass") sets them in Setup too.
+    const params = def?.phraseParams?.[item.phrase] ? defaultParams(def, item.phrase) : undefined;
+    if (!runsStore.openSetup(item.workflowId, { params })) throw refuse(workflowRefusal('not_started', { name }));
+    return;
+  }
   let place = null;
   let scope = null;
   const yours = item.place && !typedCoordinates(item.place) ? namedAreaOption(runsStore.scopes(), item.place) : null;
@@ -1094,12 +1104,20 @@ async function runWorkflowRow(item, signal, current) {
     }
     if (current !== generation || signal.aborted) return;
     if (!place) throw refuse(workflowRefusal('no_place', { place: item.place }));
-    scope = placeScope({ ...place, name: place.name || item.place });
+    const findArea = async (ask) => {
+      let record = null;
+      await runner.value('resolve_area', { ...ask, draw: false }, { signal, onArea: (area) => (record = area) });
+      return record;
+    };
+    ({ scope } = await namedPlaceScope(def, { ...place, name: place.name || item.place }, runner.value && findArea));
+    if (current !== generation || signal.aborted) return;
   } else {
     const options = runsStore.scopes();
-    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : item.where === 'drawn' ? drawnOption(options) : options.find((option) => scopeFits(def, option.scope));
+    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : item.where === 'drawn' ? drawnOption(options) : options.find((option) => runnableScope(def, option.scope));
     scope = chosen?.scope ?? null;
   }
+  // A view runs as its rectangle where the workflow takes areas alone.
+  scope = runnableScope(def, scope) ?? scope;
   if (!scope) throw refuse(workflowRefusal(item.where === 'drawn' ? 'no_drawn' : 'nowhere'));
   const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def, item.phrase), scope, origin: 'omnibar' });
   if (error) throw refuse(workflowRefusal(error.code === 'busy' ? 'busy' : 'not_started', { name }));
@@ -1516,12 +1534,6 @@ function onKeydown(event) {
 // focuses the field. Ctrl+K on a Mac is left to the text field it is in.
 const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '');
 
-/** Whether an element is on screen: neither it nor a container is hidden. */
-function isShown(element) {
-  if (element.closest('[hidden]')) return false;
-  return element.checkVisibility ? element.checkVisibility({ visibilityProperty: true }) : element.getClientRects().length > 0;
-}
-
 function onGlobalKeydown(event) {
   // With voice on the field is hidden: the shortcut does not focus it.
   if (event.defaultPrevented || event.isComposing || voiceOn.value || exclusiveSurfaceActive() || !input.value?.getClientRects().length) return;
@@ -1530,7 +1542,7 @@ function onGlobalKeydown(event) {
   // while it is shown: one kept in a hidden container is closed.
   const doc = globalThis.document;
   const modals = doc.querySelectorAll('[aria-modal="true"], dialog[open]');
-  if ([...modals].some(isShown) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
+  if ([...modals].some(isVisibleDialogElement) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
   const typing = event.target?.closest?.('input, textarea, select, [contenteditable]');
   const commandK =
     (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
@@ -1616,10 +1628,11 @@ watch(
     </div>
     <div class="omnibar-field">
       <span class="omnibar-edge" aria-hidden="true"></span>
-      <UiIcon class="omnibar-search-icon" name="search" :size="null" />
+      <UiIcon class="omnibar-search-icon" name="search" :size="16" />
       <input
         ref="input"
         id="gev-omnibar-input"
+        class="ui-search-field__input"
         type="text"
         maxlength="300"
         role="combobox"
@@ -1642,7 +1655,7 @@ watch(
         @focus="focused = true; dismissed = false; navigated = false; inStrip = false; layerRevision++"
         @blur="focused = false"
       />
-      <kbd class="omnibar-kbd" aria-hidden="true">{{ shortcut }}</kbd>
+      <kbd class="ui-kbd omnibar-kbd" aria-hidden="true">{{ shortcut }}</kbd>
       <UiButton class="omnibar-mic" :pressed="voiceOn" pressed-class="active" :disabled="!voice.controls" :label="t('Talk to GEV')" @click="onMic(true)">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
       </UiButton>
@@ -1784,35 +1797,15 @@ watch(
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4), 0 0 0 3px rgba(54, 220, 255, 0.16);
 }
 .has-results .omnibar-field { border-end-start-radius: 0; border-end-end-radius: 0; }
+/* The input, its glyph and its key cap are the kit search box's
+   (search-field.css): the frame around them is the Omnibar's own. */
 .omnibar-search-icon {
   flex: none;
-  width: 1.1rem;
+  width: 16px;
   overflow: hidden;
   color: rgba(199, 225, 231, 0.65);
-  font-size: 1.1rem;
   pointer-events: none;
 }
-#gev-omnibar-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  color: inherit;
-  font: 0.82rem var(--font-sans, sans-serif);
-  background: none;
-  border: 0;
-}
-#gev-omnibar-input::placeholder { color: rgba(199, 225, 231, 0.65); }
-#gev-omnibar-input:focus-visible { outline: none !important; }
-.omnibar-kbd {
-  flex: none;
-  padding: 0.12rem 0.38rem;
-  color: rgba(199, 225, 231, 0.72);
-  font: 0.58rem var(--font-mono);
-  border: 1px solid rgba(199, 225, 231, 0.2);
-  border-radius: 4px;
-}
-.omnibar-field:focus-within .omnibar-kbd { display: none; }
 button { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
 button:disabled { opacity: .4; cursor: default; }
 button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
