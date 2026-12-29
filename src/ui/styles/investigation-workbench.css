@@ -452,17 +452,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The model's next-step leads are the sentences an investigator acts on, so
-   the kit's dimmest 8px chip would hide them on glass: the workbench's lead
-   chips wear the same readable text token as the panel's helpers and body
-   (--text-primary, foundation.css) at the readable size, and they wrap to
-   their content — a lead chip is never clipped to a mid-value ellipsis. */
-#investigation-workbench-panel .workbench-result__leads .ui-chip {
-  color: var(--text-primary);
-  font-size: 11px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 
 /* The kit's empty line, raised from its dimmest to the readable standard: a
    helper the investigator must be able to read on glass, so it wears the

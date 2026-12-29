@@ -1280,25 +1280,18 @@ test('the panel takes its clicks back and its helper lines read at the standard'
   assert.match(empty[1], /font-size: 11px/);
 });
 
-test('the workbench lead chips read at the standard and wrap, never clip', () => {
+test('the workbench lead chips wear the kit chip look, never a restyle of their own', () => {
   const css = readFileSync(
     new URL('../styles/investigation-workbench.css', import.meta.url),
     'utf8',
   );
-  // The model's next-step leads render as the kit chip; on glass the kit's
-  // dimmest 8px secondary chip hid them, so the panel raises them to the
-  // readable standard and lets them wrap to their content.
-  const chip = css.match(
-    /#investigation-workbench-panel \.workbench-result__leads \.ui-chip \{([^}]*)\}/,
+  // The kit owns a chip's look (chips.test.mjs): the panel places the lead
+  // chips and lets them wear the kit chip, so no rule here may restyle one.
+  assert.doesNotMatch(
+    css,
+    /#investigation-workbench-panel[^{]*\.ui-chip\s*\{/,
+    'the panel does not restyle the kit chip',
   );
-  assert.ok(chip, 'the panel restyles the lead chips');
-  // Readable: the same text token and size as the helper lines.
-  assert.match(chip[1], /color: var\(--text-primary\)/);
-  assert.match(chip[1], /font-size: 11px/);
-  // Wrap to content: a lead chip is never clipped to a mid-value ellipsis.
-  assert.match(chip[1], /white-space: normal/);
-  assert.doesNotMatch(chip[1], /text-overflow: ellipsis/);
-  assert.doesNotMatch(chip[1], /white-space: nowrap/);
 });
 
 test('the inner glass rule targets the class UiPanel renders, not a dead id', async (t) => {

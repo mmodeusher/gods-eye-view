@@ -128,6 +128,10 @@ const SWITCHES = {
     1,
     'Hop between cameras: the app moves to the next camera by itself',
   ],
+  'src/ui/views/InvestigationWorkbenchView.vue': [
+    1,
+    'Network lookups: the workbench may query external free sources; off is the honest resting state',
+  ],
   'src/ui/views/panels/CockpitBriefing.vue': [
     1,
     'Automatic page cycling: the briefing turns its own pages',

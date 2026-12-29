@@ -5,6 +5,7 @@ import UiButton from './kit/UiButton.vue';
 import UiChip from './kit/UiChip.vue';
 import UiDialog from './kit/UiDialog.vue';
 import { followPanelState } from './rail/panelState.js';
+import UiSelect from './kit/UiSelect.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { UiLifetime } from './uiLifetime.js';
 import { applicationPinia } from './vueRuntime.js';
@@ -769,28 +770,17 @@ export class CaseManagementPanel {
   _renderGateRow() {
     if (!this._gateRow || !this.osintService) return;
     const level = this.osintService.getCorrelationGate?.().level ?? 'any';
-    const select = h(
-      'select',
-      {
-        id: 'case-gate-select',
-        class: 'case-gate-select',
-        'aria-label': t('Case save gate'),
-        style: {
-          flex: '1',
-          padding: '6px 8px',
-          backgroundColor: '#10242e',
-          color: '#e3faff',
-          border: '1px solid #397080',
-          borderRadius: '4px',
-          fontSize: '12px',
-        },
-        onChange: (event) => this._handleGateChange(event.target.value),
-      },
-      [
-        h('option', { value: 'any' }, t('Any evidence')),
-        h('option', { value: 'high' }, t('Exact identifier only')),
+    const select = h(UiSelect, {
+      id: 'case-gate-select',
+      class: 'case-gate-select',
+      'aria-label': t('Case save gate'),
+      options: [
+        { value: 'any', label: t('Any evidence') },
+        { value: 'high', label: t('Exact identifier only') },
       ],
-    );
+      modelValue: level,
+      onChange: (event) => this._handleGateChange(event.target.value),
+    });
     render(
       h(Fragment, null, [
         h(

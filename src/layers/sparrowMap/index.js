@@ -444,7 +444,7 @@ export function createSparrowMapLayer({
   const layer = {
     id: SPARROWMAP_LAYER_ID,
     name: 'SparrowMap',
-    icon: '📷',
+    icon: 'photo_camera',
     source: SPARROWMAP_SOURCE_LABEL,
     // On-demand when enabled, plus this gentle optional refresh; the chip
     // below can pause it, and their published rules bound it from below.

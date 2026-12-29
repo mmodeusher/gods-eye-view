@@ -289,7 +289,7 @@ export class AnnotationMetadataPanel {
     // Phone number display
     if (osintData.parsed) {
       html += `<div class="osint-phone-number" style="color: #4ade80; font-weight: 600; margin-bottom: 6px;">`;
-      html += `📞 ${osintData.parsed.national || osintData.parsed.e164 || osintData.phoneNumber}`;
+      html += `${osintData.parsed.national || osintData.parsed.e164 || osintData.phoneNumber}`;
       html += `</div>`;
 
       // Type badge
