@@ -30,6 +30,8 @@ import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
 import { initDrawTool } from '../annotations/drawTool.js';
+import { CaseManagementPresentation } from '../ui/caseManagementPresentation.js';
+import { AnnotationMetadataPanel } from '../ui/annotationMetadataPanel.js';
 import {
   claimPointer,
   isPointerFree,
@@ -68,6 +70,11 @@ import {
   holdContinuousRender,
   releaseContinuousRender,
 } from '../renderGovernor.js';
+import { CaseManager } from '../investigation/caseManager.js';
+import { AnnotationPersistence } from '../investigation/annotationPersistence.js';
+import { createDefaultOSINTService } from '../investigation/osintService.js';
+import { InvestigationWorkbench } from '../ui/investigationWorkbench.js';
+import { useInvestigationStore } from '../ui/stores/investigation.js';
 import { entityRecord, readEntityRecord } from '../data/entityRecords.js';
 import { overlayHost } from './layers/overlayHost.js';
 
@@ -592,6 +599,65 @@ export function createApplicationToolsCore({
   // loop burning behind a hidden tab.
   syncVisibilitySuspension();
 
+  // OSINT Investigation Layer
+  const caseManager = new CaseManager();
+  const annotationPersistence = new AnnotationPersistence(caseManager);
+  const osintService = createDefaultOSINTService({
+    caseManager,
+    annotationPersistence,
+  });
+
+  const caseManagementPresentation = new CaseManagementPresentation(
+    caseManager,
+    {
+      onCaseSelected: (c) => {
+        caseManager.setActiveCase(c.id);
+        console.log('Case selected and activated:', c.id, c.name);
+      },
+      panelChrome: styleManager.panelChrome,
+      osintService,
+    },
+  );
+  defer(() => caseManagementPresentation.destroy());
+
+  const leftStack = document.getElementById('left-panel-stack');
+  if (leftStack) {
+    // Note: If ScenePanel is present in left-panel-stack,
+    // CaseManagementPresentation will be mounted after it.
+    caseManagementPresentation.mount(leftStack);
+  }
+
+  // AI investigation workbench: the owner publishes its state to the
+  // investigation store and answers the view's actions; the registered view
+  // teleports the panel into the left stack (mounted before this runs). The
+  // case manager lets the workbench show and switch the case its findings
+  // save into (the visible Cases ↔ workbench linkage, audit G10/B3).
+  const investigationStore = useInvestigationStore(applicationPinia());
+  const investigationWorkbench = new InvestigationWorkbench({
+    osintService,
+    caseManager,
+    publish: (view) => investigationStore.publish(view),
+  });
+  investigationStore.connect(investigationWorkbench);
+  defer(() => {
+    investigationStore.connect(null);
+    investigationWorkbench.destroy?.();
+  });
+
+  // The DETAILS panel is case-driven: it shows the active case by name, a
+  // picker to switch, and the case's saved findings (audit G2/B8). The
+  // former annotation-edit form and its console-only callback are retired.
+  const annotationMetadataPanel = new AnnotationMetadataPanel({
+    caseManager: caseManager,
+    panelChrome: styleManager.panelChrome,
+    osintService,
+  });
+  const rightRail = document.getElementById('right-context-rail');
+  if (rightRail) {
+    annotationMetadataPanel.mount(rightRail);
+  }
+  defer(() => annotationMetadataPanel.destroy());
+
   window.__godsEyeView = Object.defineProperties(
     {
       viewer,
@@ -605,6 +671,11 @@ export function createApplicationToolsCore({
       getRenderGovernorDiagnostics,
       surfaceServices: operations.surface,
       requestRender: governorRequestRender,
+      caseManager,
+      annotationPersistence,
+      annotationMetadataPanel,
+      osintService,
+      investigationWorkbench,
       entityRecords: { read: readEntityRecord, write: entityRecord },
       ...(smartLayersController
         ? { smartLayers: { getState: () => smartLayersController.getState() } }
@@ -677,5 +748,7 @@ export function createApplicationToolsCore({
       release: releasePointer,
       isFree: isPointerFree,
     },
+    caseManager,
+    annotationPersistence,
   };
 }

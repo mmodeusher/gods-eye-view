@@ -27,6 +27,7 @@ import { createApplicationGhostMaps } from './layers/ghostMaps.js';
 import { createApplicationShipwrecks } from './layers/shipwrecks.js';
 import { createApplicationDroneAirspace } from './layers/droneAirspace.js';
 import { createApplicationUsTfr } from './layers/usTfr.js';
+import { createApplicationSparrowMap } from './layers/sparrowMap.js';
 import { createNewsLayer } from '../layers/news/index.js';
 import { CONTEXT_SHOW_VIEW_EVENT } from '../ui/contextEvents.js';
 import { useHazardSources } from '../ui/hazardSources.js';
@@ -184,6 +185,7 @@ export function composeApplicationCatalog({
           source: sources['drone-airspace'],
         }),
         createApplicationUsTfr({ source: sources['us-tfr'] }),
+        createApplicationSparrowMap({ source: sources['sparrow-map'] }),
         // Ages, the window and the counts read the world clock: a host that
         // follows it for the layer shows the news at the time on the timeline.
         createNewsLayer({
